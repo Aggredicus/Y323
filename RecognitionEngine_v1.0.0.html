@@ -1,0 +1,1659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no">
+<title>The Recognition Engine</title>
+<style>
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: Georgia, serif; background: #0a0a0a; color: #fff; overflow: hidden; cursor: none; touch-action: none; }
+.container { position: relative; width: 100vw; height: 100vh; }
+#canvas { position: absolute; top: 0; left: 0; background: radial-gradient(circle at center, #001122 0%, #000 100%); }
+.cursor-indicator { position: fixed; left: 0; top: 0; width: 26px; height: 26px; pointer-events: none; z-index: 100; display: none; will-change: transform; }
+.c-pearl { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0%, #f6eddc 35%, #cfc3b0 75%, #a89c88 100%); box-shadow: 0 0 12px rgba(255,248,232,0.55), inset -2px -3px 5px rgba(120,105,85,0.45); }
+.c-prism { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: conic-gradient(from 20deg, #ff3d6e, #ffb000, #3de08a, #2aa6ff, #9a4dff, #ff3d6e); }
+.c-prism::after { content: ''; position: absolute; inset: 0; background: linear-gradient(135deg, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0) 45%, rgba(0,0,0,0.35) 100%); }
+.c-shard { clip-path: polygon(50% 0, 92% 38%, 50% 100%, 8% 38%); background: linear-gradient(160deg, #7a1424, #14121a 55%, #9c7430); }
+.c-shard::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 48%, rgba(255,205,130,0.7) 50%, transparent 52%); }
+.c-nest { border: 2px solid #d8b868; }
+.c-nest::before, .c-nest::after { content: ''; position: absolute; border: 2px solid #b8934a; }
+.c-nest::before { inset: 3px; }
+.c-nest::after { inset: 7px; border-color: #8b6a35; }
+#menuBtn { position: fixed; top: 10px; left: 10px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,215,0,0.5); background: rgba(10,10,10,0.55); color: #ffd700; font-size: 22px; z-index: 300; cursor: pointer; opacity: 0.4; touch-action: manipulation; }
+#menuBtn:hover, #menuBtn.open { opacity: 1; }
+#panel { position: fixed; top: 0; left: 0; bottom: 0; width: min(92vw, 360px); background: rgba(8,8,12,0.96); border-right: 1px solid #333; z-index: 250; overflow-y: auto; padding: 64px 14px 28px; font: 14px/1.45 system-ui, sans-serif; color: #ddd; display: none; touch-action: pan-y; cursor: default; }
+#panel.open { display: block; }
+#panel .sec { margin: 8px 0 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd700; }
+#panel summary { cursor: pointer; padding: 12px 0 8px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd700; list-style: none; border-top: 1px solid #2a2a2a; margin-top: 8px; }
+#panel summary::-webkit-details-marker { display: none; }
+#panel summary::before { content: '\25B8  '; }
+#panel details[open] > summary::before { content: '\25BE  '; }
+#panel .row { display: flex; gap: 6px; flex-wrap: wrap; }
+#panel button { cursor: pointer; background: #1a1a22; color: #ddd; border: 1px solid #444; border-radius: 6px; padding: 8px 10px; font: inherit; }
+#panel button.on { border-color: #ffd700; color: #ffd700; }
+#panel .fl { flex: 1; min-width: 120px; }
+#panel label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+#panel .sl { padding: 4px 0 8px; }
+#panel .sl div { display: flex; justify-content: space-between; font-size: 13px; }
+#panel input[type=range] { width: 100%; accent-color: #ffd700; }
+#panel input[type=checkbox] { width: 18px; height: 18px; accent-color: #ffd700; }
+#panel input[type=text] { width: 100%; background: #14141a; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 8px 10px; font: inherit; margin-bottom: 8px; }
+#status { margin-top: 12px; min-height: 18px; font-size: 12px; color: #9c9; }
+</style>
+</head>
+<body>
+<div class="container">
+<canvas id="canvas"></canvas>
+</div>
+<div class="cursor-indicator c-pearl" id="cursor"></div>
+<button id="menuBtn" aria-label="Studio menu">&#9776;</button>
+<div id="panel"><div id="panelBody"></div><div id="status"></div><input type="file" id="fileIn" accept=".json,application/json" style="display:none"></div>
+<script>
+/* == MATH == */
+const TAU = 0, PHI1 = 1, XI1 = 2, PHI2 = 3, XI2 = 4, CRE = 5, CIM = 6;
+    const A1 = PHI1;
+    const TWO_PI = 2 * Math.PI, SQRT3 = Math.sqrt(3);
+    const C0 = { re: 0, im: 0 }, C1 = { re: 1, im: 0 }, CI = { re: 0, im: 1 };
+    const cadd = (a, b) => ({ re: a.re + b.re, im: a.im + b.im });
+    const csub = (a, b) => ({ re: a.re - b.re, im: a.im - b.im });
+    const cneg = a => ({ re: -a.re, im: -a.im });
+    const cmul = (a, b) => ({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re });
+    const cscale = (a, s) => ({ re: a.re * s, im: a.im * s });
+    const cconj = a => ({ re: a.re, im: -a.im });
+    const cabs2 = a => a.re * a.re + a.im * a.im;
+    const cabs = a => Math.sqrt(cabs2(a));
+    const carg = a => Math.atan2(a.im, a.re);
+    const cinv = a => { const d = cabs2(a); return { re: a.re / d, im: -a.im / d }; };
+    const SQRT1_2 = Math.SQRT1_2;
+    const SQRT3_2 = Math.sqrt(3) / 2;
+    const e_iPiOver4 = { re: SQRT1_2, im: SQRT1_2 };
+    const e_niPiOver4 = { re: SQRT1_2, im: -SQRT1_2 };
+    const neg_e_niPiOver4 = { re: -SQRT1_2, im: SQRT1_2 };
+    const s2 = { re: SQRT1_2, im: 0 }, ns2 = { re: -SQRT1_2, im: 0 };
+    const iS3 = { re: 0, im: SQRT3_2 }, niS3 = { re: 0, im: -SQRT3_2 };
+    const Y = Array.from({ length: 7 }, () => Array(7).fill(C0));
+    [
+      [TAU, PHI1, { re: 0, im: -1 }], [TAU, CRE, neg_e_niPiOver4],
+      [PHI1, TAU, { re: 0, im: 1 }],
+      [XI1, PHI2, { re: 1, im: 0 }],
+      [PHI2, XI1, { re: -1, im: 0 }], [PHI2, XI2, s2],
+      [XI2, PHI2, s2], [XI2, CIM, niS3],
+      [CRE, TAU, e_iPiOver4],
+      [CIM, XI2, iS3]
+    ].forEach(([r, c, z]) => { Y[r][c] = z; });
+
+    const matvec = (A, v) => A.map(r => r.reduce((s, y, j) => cadd(s, cmul(y, v[j])), C0));
+    const matmul = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, y, k) => cadd(s, cmul(y, B[k][j])), C0)));
+    const dagger = A => A[0].map((_, j) => A.map(r => cconj(r[j])));
+    const block = (A, I) => I.map(i => I.map(j => A[i][j]));
+    const ident = n => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? C1 : C0));
+    const matpow = (A, n) => { let R = ident(A.length); for (let k = 0; k < n; k++) R = matmul(R, A); return R; };
+    const fro = A => Math.sqrt(A.reduce((s, r) => s + r.reduce((t, z) => t + cabs2(z), 0), 0));
+    const matsub = (A, B) => A.map((r, i) => r.map((z, j) => csub(z, B[i][j])));
+
+    function nullspace(A) {
+      const n = A.length, M = A.map(r => r.map(z => ({ ...z }))), piv = [];
+      let row = 0;
+      for (let c = 0; c < n && row < n; c++) {
+        let p = row;
+        for (let r = row; r < n; r++) if (cabs(M[r][c]) > cabs(M[p][c])) p = r;
+        if (cabs(M[p][c]) < 1e-9) continue;
+        [M[row], M[p]] = [M[p], M[row]];
+        const iv = cinv(M[row][c]);
+        M[row] = M[row].map(z => cmul(z, iv));
+        for (let r = 0; r < n; r++) if (r !== row) {
+          const f = M[r][c];
+          M[r] = M[r].map((z, j) => csub(z, cmul(f, M[row][j])));
+        }
+        piv.push(c); row++;
+      }
+      return [...Array(n).keys()].filter(c => !piv.includes(c)).map(fc => {
+        const v = Array(n).fill(C0);
+        v[fc] = C1;
+        piv.forEach((pc, i) => { v[pc] = cneg(M[i][fc]); });
+        return v;
+      });
+    }
+
+    function invert(A) {
+      const n = A.length, M = A.map((r, i) => r.concat(Array.from({ length: n }, (_, j) => i === j ? C1 : C0)));
+      for (let c = 0; c < n; c++) {
+        let p = c;
+        for (let r = c + 1; r < n; r++) if (cabs(M[r][c]) > cabs(M[p][c])) p = r;
+        [M[c], M[p]] = [M[p], M[c]];
+        const iv = cinv(M[c][c]);
+        M[c] = M[c].map(z => cmul(z, iv));
+        for (let r = 0; r < n; r++) if (r !== c) {
+          const f = M[r][c];
+          M[r] = M[r].map((z, j) => csub(z, cmul(f, M[c][j])));
+        }
+      }
+      return M.map(r => r.slice(n));
+    }
+
+    const NS = [TAU, PHI1, CRE], MS = [XI1, PHI2, XI2, CIM];
+    const cdet3 = A => {
+      const m = cmul;
+      const t1 = m(A[0][0], csub(m(A[1][1], A[2][2]), m(A[1][2], A[2][1])));
+      const t2 = m(A[0][1], csub(m(A[1][0], A[2][2]), m(A[1][2], A[2][0])));
+      const t3 = m(A[0][2], csub(m(A[1][0], A[2][1]), m(A[1][1], A[2][0])));
+      return cadd(csub(t1, t2), t3);
+    };
+
+    const UN_NUM = (() => {
+      const YN = block(Y, NS), r = [YN[0][1], YN[0][2]], c = [YN[1][0], YN[2][0]];
+      const nr = Math.hypot(cabs(r[0]), cabs(r[1])), nc = Math.hypot(cabs(c[0]), cabs(c[1]));
+      const rh = r.map(z => cscale(z, 1 / nr)), ch = c.map(z => cscale(z, 1 / nc));
+      const v0 = [cneg(rh[1]), rh[0]];
+      const u0 = [cneg(cconj(ch[1])), cconj(ch[0])];
+      const K = u0.map(u => v0.map(v => cmul(u, cconj(v))));
+      const T = [[C0, rh[0], rh[1]], [ch[0], K[0][0], K[0][1]], [ch[1], K[1][0], K[1][1]]];
+      const e = cinv(cdet3(T));
+      return [
+        [C0, rh[0], rh[1]],
+        [ch[0], cmul(e, K[0][0]), cmul(e, K[0][1])],
+        [ch[1], cmul(e, K[1][0]), cmul(e, K[1][1])]
+      ];
+    })();
+
+    const UM_NEWTON = (() => {
+      let X = block(Y, MS);
+      for (let n = 0; n < 100; n++) {
+        const Z = invert(dagger(X));
+        X = X.map((r, i) => r.map((z, j) => cscale(cadd(z, Z[i][j]), 0.5)));
+      }
+      return X;
+    })();
+
+    const BETA = Math.atan(SQRT1_2 / (1 + SQRT3_2)), CB = Math.cos(BETA), SB = Math.sin(BETA);
+    const TILT_CF = Math.acos((1 + CB) / 2);
+    const _c = (r, i) => ({ re: r, im: i });
+    const UM = [
+      [C0, _c(CB, 0), C0, _c(0, SB)],
+      [_c(-CB, 0), C0, _c(SB, 0), C0],
+      [C0, _c(SB, 0), C0, _c(0, -CB)],
+      [_c(0, SB), C0, _c(0, CB), C0]
+    ];
+
+    const LAD_P = [C0, _c(0, SQRT1_2), _c(0.5, 0.5)],
+          LAD_M = [C0, _c(0, SQRT1_2), _c(-0.5, -0.5)],
+          LAD_0 = [C1, C0, C0];
+
+    function unChi(ch) {
+      const e = _c(Math.cos(ch), Math.sin(ch));
+      return LAD_0.map((z0, i) => LAD_0.map((_, j) =>
+        cadd(cadd(cmul(LAD_0[i], cconj(LAD_M[j])), cmul(LAD_P[i], cconj(LAD_0[j]))),
+             cmul(e, cmul(LAD_M[i], cconj(LAD_P[j]))))));
+    }
+
+    const UN = unChi(0);
+    const U = Array.from({ length: 7 }, () => Array(7).fill(C0));
+    NS.forEach((i, a) => NS.forEach((j, b) => { U[i][j] = UN[a][b]; }));
+    MS.forEach((i, a) => MS.forEach((j, b) => { U[i][j] = UM[a][b]; }));
+
+    let chi = 0, chiU = 0;
+    function applyChi(cu) {
+      chiU = cu;
+      chi = ((cu % TWO_PI) + TWO_PI) % TWO_PI;
+      const R = unChi(chi);
+      NS.forEach((i, a) => NS.forEach((j, b) => { U[i][j] = R[a][b]; }));
+      rebuildN();
+    }
+    function setChi(d) { applyChi(chiU + (d - chi)); }
+
+    const closureDefect = () => fro(matsub(matpow(block(U, NS), 3), ident(3)));
+
+    function modeOf(Ub, n, k, idx) {
+      let Pj = Array.from({ length: n }, () => Array(n).fill(C0)), Pw = ident(n);
+      for (let m = 0; m < n; m++) {
+        const ph = -TWO_PI * k * m / n, w = { re: Math.cos(ph) / n, im: Math.sin(ph) / n };
+        Pj = Pj.map((r, i) => r.map((z, j) => cadd(z, cmul(w, Pw[i][j]))));
+        Pw = matmul(Pw, Ub);
+      }
+      let bj = 0, bn = -1;
+      for (let j = 0; j < n; j++) {
+        const s = Pj.reduce((a, r) => a + cabs2(r[j]), 0);
+        if (s > bn) { bn = s; bj = j; }
+      }
+      let v = Pj.map(r => cscale(r[bj], 1 / Math.sqrt(bn)));
+      let bi = 0;
+      for (let i = 1; i < n; i++) if (cabs(v[i]) > cabs(v[bi]) + 1e-12) bi = i;
+      const g = cscale(cconj(v[bi]), 1 / cabs(v[bi]));
+      v = v.map(z => cmul(z, g));
+      const full = Array(7).fill(C0);
+      idx.forEach((s, i) => { full[s] = v[i]; });
+      return full;
+    }
+
+    const MODE_PH = [0, TWO_PI / 3, 2 * TWO_PI / 3, 0, Math.PI, Math.PI / 2, -Math.PI / 2];
+    const basis = [
+      modeOf(UN, 3, 0, NS), modeOf(UN, 3, 1, NS), modeOf(UN, 3, 2, NS),
+      modeOf(UM, 4, 0, MS), modeOf(UM, 4, 2, MS), modeOf(UM, 4, 1, MS), modeOf(UM, 4, 3, MS)
+    ];
+    let Qm = Array.from({ length: 7 }, (_, i) => basis.map(v => v[i])), Qd = dagger(Qm);
+
+    const BASIS0_TAU = [0, 1, 2].map(k => carg(basis[k][TAU]));
+    function modeOfPhase(Ub, n, th, idx, anchor) {
+      let Pj = Array.from({ length: n }, () => Array(n).fill(C0)), Pw = ident(n);
+      for (let m = 0; m < n; m++) {
+        const w = { re: Math.cos(-th * m) / n, im: Math.sin(-th * m) / n };
+        Pj = Pj.map((r, i) => r.map((z, j) => cadd(z, cmul(w, Pw[i][j]))));
+        Pw = matmul(Pw, Ub);
+      }
+      let bj = 0, bn = -1;
+      for (let j = 0; j < n; j++) {
+        const s = Pj.reduce((a, r) => a + cabs2(r[j]), 0);
+        if (s > bn) { bn = s; bj = j; }
+      }
+      let v = Pj.map(r => cscale(r[bj], 1 / Math.sqrt(bn)));
+      const g = { re: Math.cos(anchor - carg(v[0])), im: Math.sin(anchor - carg(v[0])) };
+      v = v.map(z => cmul(z, g));
+      const full = Array(7).fill(C0);
+      idx.forEach((s, i) => { full[s] = v[i]; });
+      return full;
+    }
+    function rebuildN() {
+      const R = unChi(chi);
+      for (let k = 0; k < 3; k++) basis[k] = modeOfPhase(R, 3, (chiU + TWO_PI * k) / 3, NS, BASIS0_TAU[k]);
+      Qm = Array.from({ length: 7 }, (_, i) => basis.map(v => v[i])); Qd = dagger(Qm);
+    }
+
+    (function verify() {
+      const bad = (m) => { if (console && console.error) console.error('Check FAILED: ' + m); };
+      const cdiv = (a, b) => cmul(a, cinv(b));
+      const det = A => {
+        const n = A.length, M = A.map(r => r.map(z => ({ ...z })));
+        let D = C1, sgn = 1;
+        for (let c = 0; c < n; c++) {
+          let p = c;
+          for (let r = c + 1; r < n; r++) if (cabs(M[r][c]) > cabs(M[p][c])) p = r;
+          if (cabs(M[p][c]) < 1e-12) return C0;
+          if (p !== c) { [M[c], M[p]] = [M[p], M[c]]; sgn = -sgn; }
+          D = cmul(D, M[c][c]);
+          for (let r = c + 1; r < n; r++) {
+            const f = cdiv(M[r][c], M[c][c]);
+            M[r] = M[r].map((z, j) => csub(z, cmul(f, M[c][j])));
+          }
+        }
+        return sgn < 0 ? cneg(D) : D;
+      };
+      [C0, C0, C0, C1, { re: -1, im: 0 }, iS3, niS3].forEach(l => {
+        const m = cabs(det(Y.map((r, i) => r.map((z, j) => i === j ? csub(l, z) : cneg(z)))));
+        if (m > 1e-6) bad('det(λI−Y) = ' + m.toExponential(2) + ' at λ = ' + l.re + ' + ' + l.im + 'i');
+      });
+      const Y3 = matmul(matmul(Y, Y), Y);
+      let mx = 0;
+      for (const k of nullspace(Y3)) {
+        mx = Math.max(mx, Math.sqrt(matvec(Y3, k).reduce((s, z) => s + cabs2(z), 0)));
+      }
+      if (mx > 1e-6) bad('Y³ on its nilpotent subspace has norm ' + mx.toExponential(2));
+      const I7 = ident(7), UdY = matmul(dagger(U), Y);
+      const e1 = fro(matsub(matmul(dagger(U), U), I7)); if (e1 > 1e-10) bad('U not unitary: ' + e1.toExponential(2));
+      const e2 = fro(matsub(UdY, dagger(UdY))); if (e2 > 1e-10) bad('U†Y not Hermitian: ' + e2.toExponential(2));
+      const e3 = fro(matsub(matpow(UN, 3), ident(3))); if (e3 > 1e-10) bad('U_N³ ≠ I: ' + e3.toExponential(2));
+      const e4 = fro(matsub(matpow(UM, 4), ident(4))); if (e4 > 1e-10) bad('U_M⁴ ≠ I: ' + e4.toExponential(2));
+      const e5 = fro(matsub(matmul(Qd, Qm), I7)); if (e5 > 1e-10) bad('modes not orthonormal: ' + e5.toExponential(2));
+      for (let k = 0; k < 7; k++) {
+        const u = matvec(U, basis[k]), l = { re: Math.cos(MODE_PH[k]), im: Math.sin(MODE_PH[k]) };
+        const g = Math.sqrt(u.reduce((s, z, i) => s + cabs2(csub(z, cmul(l, basis[k][i]))), 0));
+        if (g > 1e-10) bad('mode ' + k + ' is not an eigenvector of U: ' + g.toExponential(2));
+      }
+      [C1, { re: -1, im: 0 }, iS3, niS3].forEach((l, i) => {
+        const d = Math.abs(Math.atan2(Math.sin(carg(l) - MODE_PH[3 + i]), Math.cos(carg(l) - MODE_PH[3 + i])));
+        if (d > 1e-10) bad('doublet phase ' + i + ' differs from the phase of Y\'s eigenvalue');
+      });
+    })();
+
+    (function verifyChiModes() {
+      const bad = m => { if (console && console.error) console.error('Check FAILED: ' + m); };
+      const chk = (name, val, tol) => { if (!(val <= tol)) bad(name + ' = ' + (+val).toExponential(2) + ' (tol ' + tol + ')'); };
+      const b0 = basis.slice(0, 3).map(v => v.slice());
+      for (const cu of [0, 0.6, 1.5, 3, 5, 7.5, 20, -2.2]) {
+        applyChi(cu);
+        for (let k = 0; k < 3; k++) {
+          const th = (cu + TWO_PI * k) / 3, l = { re: Math.cos(th), im: Math.sin(th) }, u = matvec(U, basis[k]);
+          chk('chi=' + cu + ' N mode ' + k + ' eigen residual', Math.sqrt(u.reduce((s, z, i) => s + cabs2(csub(z, cmul(l, basis[k][i]))), 0)), 1e-12);
+        }
+        chk('chi=' + cu + ' modes orthonormal', fro(matsub(matmul(Qd, Qm), ident(7))), 1e-12);
+      }
+      applyChi(TWO_PI);
+      for (let k = 0; k < 3; k++) {
+        const o = cabs(basis[k].reduce((acc, z, i) => cadd(acc, cmul(cconj(z), b0[(k + 1) % 3][i])), C0));
+        chk('chi=2pi: mode ' + k + ' equals chi=0 mode ' + ((k + 1) % 3), Math.abs(o - 1), 1e-12);
+      }
+      applyChi(0);
+      for (let k = 0; k < 3; k++) chk('chi=0 reproduces the v8.7 basis, mode ' + k, Math.sqrt(basis[k].reduce((s, z, i) => s + cabs2(csub(z, b0[k][i])), 0)), 1e-12);
+    })();
+
+    const YFR = (() => {
+      const lam = [C1, { re: -1, im: 0 }, iS3, niS3];
+      const nrm = v => { const n = Math.sqrt(v.reduce((a, z) => a + cabs2(z), 0)); return v.map(z => cscale(z, 1 / n)); };
+      const gauge = v => {
+        let bi = 0;
+        for (let i = 1; i < v.length; i++) if (cabs(v[i]) > cabs(v[bi]) + 1e-12) bi = i;
+        const g = cscale(cconj(v[bi]), 1 / cabs(v[bi]));
+        return v.map(z => cmul(z, g));
+      };
+      const full = (v, idx) => { const f = Array(7).fill(C0); idx.forEach((q, i) => { f[q] = v[i]; }); return f; };
+      const numM = [], YMb = block(Y, MS), e1 = Array(7).fill(C0);
+      e1[PHI1] = C1;
+      const w2 = matvec(Y, e1), w1 = matvec(Y, w2);
+      const cols = [nrm(w1), nrm(w2), nrm(e1)];
+      lam.forEach(l => {
+        const A = YMb.map((r, i) => r.map((z, j) => i === j ? csub(z, l) : z));
+        numM.push(full(gauge(nrm(nullspace(A)[0])), MS));
+      });
+      const q4 = 0.25, r2 = SQRT1_2, r38 = Math.sqrt(3 / 8), cx = (a, b) => ({ re: a, im: b });
+      const cfM = [
+        [cx(q4, 0), cx(q4, 0), cx(r2, 0), cx(0, r38)],
+        [cx(q4, 0), cx(-q4, 0), cx(r2, 0), cx(0, -r38)],
+        [cx(r2, 0), cx(0, SQRT3_2 * r2), cx(q4, 0), cx(q4, 0)],
+        [cx(r2, 0), cx(0, -SQRT3_2 * r2), cx(q4, 0), cx(-q4, 0)]
+      ].map(v => full(v, MS));
+      cfM.forEach(c => cols.push(c));
+      const P = Array.from({ length: 7 }, (_, i) => cols.map(c => c[i]));
+      return { cols, P, Pinv: invert(P), numM };
+    })();
+
+    const TILT = [3, 4, 5, 6].map(k => {
+      let d = C0;
+      for (let i = 0; i < 7; i++) d = cadd(d, cmul(cconj(basis[k][i]), YFR.cols[k][i]));
+      return Math.acos(Math.min(1, cabs(d)));
+    });
+
+    const SPEC_PRE = [
+      { re: 0, im: -1 },
+      { re: -1, im: 0 },
+      { re: SQRT1_2, im: SQRT1_2 },
+      { re: SQRT1_2, im: -SQRT1_2 },
+      { re: 0, im: SQRT3 },
+      { re: 0, im: -SQRT3 },
+      C0
+    ];
+    const EIGPHASE = SPEC_PRE.map(carg), EIGMAG = SPEC_PRE.map(cabs);
+    const DECAY = 0.995;
+    const MAG_FLOOR = 0.02;
+    const resonance = new Array(7).fill(0);
+    let Wres = 0;
+
+    function cursorFeatures(dx, dy, rMax) { return [Math.atan2(dy, dx), Math.hypot(dx, dy) / rMax]; }
+
+    const instant = (k, cph, cmag) => {
+      const align = EIGMAG[k] > 0 ? (Math.cos(EIGPHASE[k] - cph) + 1) / 2 : 1;
+      const c = Math.max(cmag, MAG_FLOOR), e = Math.max(EIGMAG[k], MAG_FLOOR);
+      return align * Math.min(c / e, e / c);
+    };
+
+    function recognize(cph, cmag) {
+      for (let k = 0; k < 7; k++) resonance[k] = resonance[k] * DECAY + instant(k, cph, cmag) * (1 - DECAY);
+      Wres = resonance.reduce((s, r) => s + r, 0) / 7;
+    }
+
+    const W_CEIL = (() => {
+      let best = 0;
+      for (let a = 0; a < 360; a++) {
+        const p = a * TWO_PI / 360;
+        for (let m = 0; m <= 300; m++) {
+          let s = 0;
+          for (let k = 0; k < 7; k++) s += instant(k, p, m * 0.01);
+          if (s > best) best = s;
+        }
+      }
+      return best / 7;
+    })();
+
+    const FANO_LINES = [[1, 2, 4], [2, 3, 5], [3, 4, 6], [4, 5, 0], [5, 6, 1], [6, 0, 2], [0, 1, 3]];
+    const FANO_TERMS = [];
+    FANO_LINES.forEach(([a, b, c]) => [[a, b, c], [b, c, a], [c, a, b]].forEach(([i, j, k]) => {
+      FANO_TERMS.push([i, j, k, 1], [j, i, k, -1]);
+    }));
+
+    function fano(p) {
+      const F = Array.from({ length: 7 }, () => ({ re: 0, im: 0 }));
+      for (const [i, j, k, s] of FANO_TERMS) {
+        const z = cmul(p[i], cconj(p[j]));
+        F[k].re += s * z.re;
+        F[k].im += s * z.im;
+      }
+      return F;
+    }
+
+    const inner = (a, b) => a.reduce((s, z, i) => cadd(s, cmul(cconj(z), b[i])), C0);
+
+    (function verifyFano() {
+      const p = Qm.map((_, i) => ({ re: Math.sin(1.3 * i + 0.4), im: Math.cos(2.1 * i + 0.7) }));
+      const n = Math.sqrt(p.reduce((s, z) => s + cabs2(z), 0));
+      const q = p.map(z => cscale(z, 1 / n)), o = cabs(inner(q, fano(q)));
+      if (o > 1e-12 && console && console.error) console.error('Check FAILED: ⟨ψ,F(ψ)⟩ = ' + o.toExponential(2) + ' (expected 0)');
+    })();
+
+    const EPS7 = new Float64Array(343);
+    FANO_TERMS.forEach(([i, j, k, s]) => { EPS7[i * 49 + j * 7 + k] += s; });
+
+    function cross7(a, b) {
+      const o = new Array(7).fill(0);
+      for (let i = 0; i < 7; i++) {
+        if (!a[i]) continue;
+        for (let j = 0; j < 7; j++) {
+          if (!b[j]) continue;
+          const f = a[i] * b[j];
+          for (let k = 0; k < 7; k++) {
+            const e = EPS7[i * 49 + j * 7 + k];
+            if (e) o[k] += e * f;
+          }
+        }
+      }
+      return o;
+    }
+
+    function fanoStep(p, e) {
+      const u = p.map(z => z.re), v = p.map(z => z.im), nu = Math.sqrt(u.reduce((s, x) => s + x * x, 0));
+      if (nu < 1e-12) return p;
+      const uh = u.map(x => x / nu), d = v.reduce((s, x, i) => s + x * uh[i], 0), vp = v.map((x, i) => x - d * uh[i]);
+      const ph = 2 * nu * e, w = cross7(uh, vp), c = Math.cos(ph), sn = Math.sin(ph);
+      return p.map((z, k) => ({ re: u[k], im: d * uh[k] + c * vp[k] - sn * w[k] }));
+    }
+
+    function invariants(p) {
+      let uu = 0, vv = 0, uv = 0;
+      for (const z of p) { uu += z.re * z.re; vv += z.im * z.im; uv += z.re * z.im; }
+      return [Math.sqrt(uu), Math.sqrt(vv), uv];
+    }
+
+    const maxd = (a, b) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+
+    (function verifyV6() {
+      const bad = m => { if (console && console.error) console.error('Check FAILED: ' + m); };
+      const chk = (name, val, tol) => { if (!(val <= tol)) bad(name + ' = ' + (+val).toExponential(2) + ' (tol ' + tol + ')'); };
+      chk('U_M(β) vs Newton polar factor', fro(matsub(UM, UM_NEWTON)), 1e-12);
+      chk('U_M⁴ − I', fro(matsub(matpow(UM, 4), ident(4))), 1e-12);
+      for (const ch of [0, 0.7, 2]) {
+        const R = unChi(ch), e = _c(Math.cos(ch), Math.sin(ch));
+        const K = UN_NUM.map((r, i) => r.map((z, j) => (i > 0 && j > 0) ? cmul(e, z) : z));
+        chk('U_N(χ=' + ch + ') vs det-1 construction', fro(matsub(R, K)), 1e-12);
+        chk('det U_N(χ) − e^{iχ}', cabs(csub(cdet3(R), e)), 1e-12);
+        chk('U_N³ − e^{iχ}I', fro(matsub(matpow(R, 3), R.map((r, i) => r.map((z, j) => i === j ? e : C0)))), 1e-12);
+        chk('U_N unitary', fro(matsub(matmul(dagger(R), R), ident(3))), 1e-12);
+        const YN = block(Y, NS), H = matmul(dagger(R), YN);
+        chk('U_N†Y_N Hermitian', fro(matsub(H, dagger(H))), 1e-12);
+        chk('(U_N†Y_N)² − Y_N†Y_N', fro(matsub(matmul(H, H), matmul(dagger(YN), YN))), 1e-12);
+      }
+      [C1, { re: -1, im: 0 }, iS3, niS3].forEach((l, i) => {
+        const v = YFR.cols[3 + i], r = matvec(Y, v).map((z, k) => csub(z, cmul(l, v[k])));
+        chk('Y v − λv, mode ' + i, Math.sqrt(r.reduce((s, z) => s + cabs2(z), 0)), 1e-12);
+        chk('unit norm, mode ' + i, Math.abs(Math.sqrt(v.reduce((s, z) => s + cabs2(z), 0)) - 1), 1e-12);
+        chk('closed vs numeric eigenvector, mode ' + i, Math.abs(cabs(inner(v, YFR.numM[i])) - 1), 1e-12);
+      });
+      chk('closed-form tilt vs numeric TILT', Math.max(...TILT.map(t => Math.abs(t - TILT_CF))), 1e-10);
+      const gs = [1, 1, -1, 1, 1, -1, 1];
+      chk('Y† − GYG', fro(matsub(dagger(Y), Y.map((r, i) => r.map((z, j) => cscale(z, gs[i] * gs[j]))))), 1e-14);
+      const rp = Array.from({ length: 7 }, (_, i) => ({ re: Math.sin(1.7 * i + 0.3), im: Math.cos(2.3 * i + 0.9) }));
+      const u = rp.map(z => z.re), v = rp.map(z => z.im), F = fano(rp), X = cross7(u, v);
+      chk('F + 2i(u×v)', Math.sqrt(F.reduce((s, z, k) => s + cabs2({ re: z.re, im: z.im + 2 * X[k] }), 0)), 1e-12);
+      const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+      chk('|u×v|² − (|u|²|v|² − (u·v)²)', Math.abs(dot(X, X) - (dot(u, u) * dot(v, v) - dot(u, v) ** 2)), 1e-12);
+      chk('⟨ψ,F(ψ)⟩', cabs(inner(rp, F)), 1e-12);
+      const q = fanoStep(rp, 0.37), i0 = invariants(rp), i1 = invariants(q);
+      chk('exact Fano step: |u|,|v|,u·v', maxd(i0, i1), 1e-12);
+      chk('exact Fano step: ‖ψ‖²', Math.abs(q.reduce((s, z) => s + cabs2(z), 0) - rp.reduce((s, z) => s + cabs2(z), 0)), 1e-12);
+      const U2 = matpow(UM, 2),
+            PE = U2.map((r, i) => r.map((z, j) => cscale(cadd(z, i === j ? C1 : C0), 0.5))),
+            PS = U2.map((r, i) => r.map((z, j) => cscale(csub(i === j ? C1 : C0, z), 0.5)));
+      const e4 = [C0, C0, C1, C0], e0 = [C1, C0, C0, C0];
+      chk('Π_eternal b₂ − b₂', Math.sqrt(matvec(PE, e4).reduce((s, z, k) => s + cabs2(csub(z, e4[k])), 0)), 1e-12);
+      chk('Π_spiral a₂ − a₂', Math.sqrt(matvec(PS, e0).reduce((s, z, k) => s + cabs2(csub(z, e0[k])), 0)), 1e-12);
+    })();
+
+    function chainMu(p) {
+      const a = p[6].re, b = p[6].im, q = Math.sqrt(2 * a * a + b * b), r = Math.SQRT2;
+      return [r * (a + q), r * (a - q)];
+    }
+
+    (function verifyStar() {
+      const bad = m => { if (console && console.error) console.error('Check FAILED: ' + m); };
+      const lad = v => { const o = Array(7).fill(C0); o[TAU] = v[0]; o[PHI1] = v[1]; o[CRE] = v[2]; return o; };
+      const kp = lad(LAD_P), km = lad(LAD_M);
+      const dFof = (p, d) => {
+        const u = p.map(z => z.re), v = p.map(z => z.im), du = d.map(z => z.re), dv = d.map(z => z.im);
+        const A = cross7(du, v), B = cross7(u, dv);
+        return A.map((x, k) => ({ re: 0, im: -2 * (x + B[k]) }));
+      };
+      const f = (p, z) => { const d = kp.map(c => cmul(z, c)), w = dFof(p, d); return inner(km, w); };
+      for (let k = 0; k < 7; k++) {
+        if (k === 6) continue;
+        const p = Array.from({ length: 7 }, (_, i) => i === k ? { re: 0.6, im: -0.8 } : C0);
+        const m = cabs(f(p, { re: 1, im: 0 })) + cabs(f(p, { re: 0, im: 1 }));
+        if (m > 1e-12) bad('chain pairing nonzero for slot ' + k + ': ' + m);
+      }
+      for (const [a, b] of [[0.3, -0.7], [-0.5, 0.2], [0, 0.6], [0.8, 0.1]]) {
+        const p = Array.from({ length: 7 }, (_, i) => i === 6 ? { re: a, im: b } : C0),
+              f1 = f(p, { re: 1, im: 0 }), fi = f(p, { re: 0, im: 1 });
+        const tr = 2 * (f1.re + fi.im), det = 4 * (f1.re * fi.im - fi.re * f1.im), mu = chainMu(p);
+        if (Math.abs(tr - (mu[0] + mu[1])) > 1e-9 || Math.abs(det - mu[0] * mu[1]) > 1e-9)
+          bad('chain μ± vs reduced matrix at η=(' + a + ',' + b + ')');
+      }
+      const st = Array.from({ length: 7 }, (_, i) => i === 6 ? { re: 0, im: Math.sqrt(3 / 8) } : C0), mu = chainMu(st);
+      if (Math.abs(mu[0] - SQRT3_2) > 1e-12 || Math.abs(mu[1] + SQRT3_2) > 1e-12) bad('Y-frame Stone: μ = ±√3/2');
+    })();
+
+    const EPS_BASE = 0.02;
+    const CHI_RATE = 0.5;
+    const INJECT_A1 = 0.01;
+    let epsNow = 0, gK = 1, wSp = 0, yDom = 3, dU = 0, dF = 0,
+        psi, coef = [], ycoef = [], keptW = 1, tau = 1, Phi = 0, Xi = 0, zeta = 0, theta = 0, tickN = 0;
+    let bloch = { x: 0, y: 0, z: -1 }, nRes = 0, dRes = 1;
+
+    let conc = 0, mWt = 0;
+
+    let own = new Array(7).fill(0);
+
+    let concNow = 0, concNext = 0, cEnv = 0, beatD = 0;
+
+    function rotateToward(p, d, ang) {
+      const n = Math.sqrt(d.reduce((s, z) => s + cabs2(z), 0));
+      if (n < 1e-14 || ang === 0) return p;
+      const ca = Math.cos(ang), sa = Math.sin(ang) / n;
+      return p.map((z, k) => cadd(cscale(z, ca), cscale(d[k], sa)));
+    }
+
+    function inject(p, vhat, ang) {
+      const c = cmul(cconj(p[A1]), vhat);
+      const d = p.map((z, k) => k === A1 ? csub(vhat, cmul(z, c)) : cneg(cmul(z, c)));
+      return rotateToward(p, d, ang);
+    }
+
+    function extract() {
+      coef = matvec(Qd, psi);
+      ycoef = matvec(YFR.Pinv, psi);
+      keptW = matvec(Y, psi).reduce((a, z) => a + cabs2(z), 0) / 2;
+      tau = cabs(psi[TAU]);
+      Phi = psi[PHI1].re ** 2 + psi[PHI1].im ** 2 + cabs2(psi[XI1]) + cabs2(psi[PHI2]) + cabs2(psi[XI2]);
+      Xi = Math.sqrt(cabs2(psi[CRE]) + cabs2(psi[CIM]));
+      const c = cadd(psi[CRE], cmul(CI, psi[CIM]));
+      const f1 = cmul(psi[PHI1], c), f2 = cmul(psi[PHI2], c);
+      zeta = cabs2(f1) - cabs2(f2);
+      theta = (carg(cmul(psi[PHI1], cconj(psi[PHI2]))) + TWO_PI) % TWO_PI;
+      const al = cmul(coef[3], { re: Math.cos(MODE_PH[3] * tickN), im: -Math.sin(MODE_PH[3] * tickN) }),
+            be = cmul(coef[4], { re: Math.cos(MODE_PH[4] * tickN), im: -Math.sin(MODE_PH[4] * tickN) }),
+            cr = cmul(cconj(al), be);
+      bloch = { x: 2 * cr.re, y: 2 * cr.im, z: cabs2(al) - cabs2(be) };
+      dRes = cabs2(al) + cabs2(be);
+      nRes = cabs2(psi[TAU]) + cabs2(psi[PHI1]) + cabs2(psi[CRE]);
+      gK = psi.reduce((s, z) => s + cabs2(z), 0) - 2 * (cabs2(psi[XI1]) + cabs2(psi[CRE]));
+      wSp = cabs2(coef[5]) + cabs2(coef[6]);
+      mWt = cabs2(coef[3]) + cabs2(coef[4]) + cabs2(coef[5]) + cabs2(coef[6]);
+      conc = mWt > 1e-9 ? 2 * cabs(csub(cmul(coef[3], coef[4]), cmul(coef[5], coef[6]))) / mWt : 0;
+      { const Ap = cmul(coef[3], coef[4]), Bp = cmul(coef[5], coef[6]);
+        concNow = mWt > 1e-9 ? 2 * cabs(csub(Ap, Bp)) / mWt : 0;
+        concNext = mWt > 1e-9 ? 2 * cabs(cadd(Ap, Bp)) / mWt : 0;
+        cEnv = Math.max(concNow, concNext);
+        beatD = cEnv > 1e-9 ? 1 - Math.min(concNow, concNext) / cEnv : 0; }
+      yDom = 3;
+      for (let k = 4; k < 7; k++) if (cabs2(ycoef[k]) > cabs2(ycoef[yDom])) yDom = k;
+    }
+
+    function initState() {
+      const rnd = s => ({ re: (Math.random() - 0.5) * s, im: (Math.random() - 0.5) * s });
+      const c0 = [rnd(0.04), rnd(0.04), rnd(0.04), rnd(0.04), { re: 1, im: 0 }, rnd(0.04), rnd(0.04)];
+      const n = Math.sqrt(c0.reduce((s, z) => s + cabs2(z), 0));
+      psi = matvec(Qm, c0.map(z => cscale(z, 1 / n)));
+      tickN = 0;
+      extract();
+    }
+
+    function engineTick(vx, vy, cph, cmag, vMax) {
+      const psi0 = psi;
+      recognize(cph, cmag);
+      const g = 1 + Wres;
+      const vm = Math.hypot(vx, vy), vn = Math.min(vm / vMax, 1), epsS = EPS_BASE * vn;
+      epsNow = epsS;
+      if (vm > 1e-9) psi = inject(psi, { re: vx / vm, im: vy / vm }, INJECT_A1 * g);
+      if (vm > 1e-9) {
+        const sg = (Math.cos(cph) * vy - Math.sin(cph) * vx) / vm;
+        setChi(chi + CHI_RATE * vn * (0.25 + Wres) * sg);
+      }
+      const iA = invariants(psi);
+      psi = matvec(U, psi);
+      const iB = invariants(psi);
+      dU = maxd(iA, iB);
+      if (epsS > 0) { psi = fanoStep(psi, epsS); dF = maxd(iB, invariants(psi)); } else dF = 0;
+      tickN++;
+      extract();
+      const Uo = matvec(U, psi0), rk = matvec(Qd, psi.map((z, k) => csub(z, Uo[k])));
+      own = rk.map((z, k) => { const a = cabs(z), c = cabs(coef[k]), m = Math.max(a, c); return m > 0 ? a / m : 0; });
+    }
+
+    initState();
+
+    function frame3(p) {
+      const u = p.map(z => z.re), v = p.map(z => z.im), nu = Math.hypot(...u);
+      if (nu < 1e-12) return null;
+      const uh = u.map(x => x / nu), d = v.reduce((s, x, i) => s + x * uh[i], 0), vp = v.map((x, i) => x - d * uh[i]), nv = Math.hypot(...vp);
+      if (nv < 1e-9) return null;
+      const vh = vp.map(x => x / nv), w = cross7(uh, vh);
+      return { nu, d, nv, P: uh.map((_, k) => [uh[k], vh[k], w[k]]) };
+    }
+    const VB = (() => {
+      const r5 = 1 / Math.sqrt(5), r2 = Math.SQRT1_2, s3 = Math.sqrt(0.3), c = (x, y) => ({ re: x, im: y });
+      return [[c(0, 0), c(0, r2), c(0, r2), c(0, 0)], [c(r5, 0), c(s3, 0), c(-s3, 0), c(r5, 0)],
+              [c(r2, 0), c(0, 0), c(0, 0), c(-r2, 0)], [c(0, s3), c(0, -r5), c(0, r5), c(0, s3)]];
+    })();
+    function bloch2(p) {
+      const v = MS.map(i => p[i]);
+      const c = [0, 1, 2, 3].map(k => { let s = C0; for (let i = 0; i < 4; i++) s = cadd(s, cmul(cconj(VB[i][k]), v[i])); return s; });
+      const n2 = c.reduce((s, z) => s + cabs2(z), 0);
+      if (n2 < 1e-9) return null;
+      const m = [[c[0], c[1]], [c[2], c[3]]], r1 = [[C0, C0], [C0, C0]], r2 = [[C0, C0], [C0, C0]];
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        let a = C0, b = C0;
+        for (let k = 0; k < 2; k++) { a = cadd(a, cmul(m[i][k], cconj(m[j][k]))); b = cadd(b, cmul(m[k][i], cconj(m[k][j]))); }
+        r1[i][j] = cscale(a, 1 / n2); r2[i][j] = cscale(b, 1 / n2);
+      }
+      const bv = r => [2 * r[0][1].re, -2 * r[0][1].im, r[0][0].re - r[1][1].re];
+      return { r1: bv(r1), r2: bv(r2), w: n2 };
+    }
+/* == END_MATH == */
+
+let bowl = 0, omegaS = 0, PhiS = 0, prevArg = null, prevCph = null, orgName = '';
+
+function snapshotOrganism() {
+  return {
+    kind: 'organism', format: 'recognition-engine', version: '10.1', name: orgName,
+    psi: psi.map(z => [z.re, z.im]), chiU, Wres, tickN,
+    resonance: Array.from(resonance), own: Array.from(own), bowl, omegaS, PhiS
+  };
+}
+
+function restoreOrganism(j) {
+  const ok = a => Array.isArray(a) && a.length === 7 && a.every(Number.isFinite);
+  if (!j || !Array.isArray(j.psi) || j.psi.length !== 7 ||
+      !j.psi.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) ||
+      !Number.isFinite(j.chiU) || !ok(j.resonance) || !ok(j.own)) return false;
+  applyChi(j.chiU);
+  psi = j.psi.map(p => ({ re: p[0], im: p[1] }));
+  j.resonance.forEach((r, k) => { resonance[k] = r; });
+  Wres = resonance.reduce((s, r) => s + r, 0) / 7;
+  tickN = Number.isFinite(j.tickN) ? j.tickN : 0;
+  extract();
+  own = j.own.slice();
+  bowl = Number.isFinite(j.bowl) ? j.bowl : 0;
+  omegaS = Number.isFinite(j.omegaS) ? j.omegaS : 0;
+  PhiS = Number.isFinite(j.PhiS) ? j.PhiS : 0;
+  if (typeof j.name === 'string') orgName = j.name.slice(0, 40);
+  prevArg = null; prevCph = null;
+  return true;
+}
+
+function newOrganism() {
+  applyChi(0);
+  initState();
+  resonance.fill(0);
+  Wres = 0;
+  own = new Array(7).fill(0);
+  bowl = 0; omegaS = 0; PhiS = 0; prevArg = null; prevCph = null;
+}
+
+if (typeof window !== 'undefined') {
+  const $ = id => document.getElementById(id);
+  const canvas = $('canvas'), ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1, UNIT = 1, hdOn = true, lastDPR = 0;
+  const REF = 412, SCALE = 0.40 * REF;
+  let viewDirty = false;
+  const fit = force => {
+    const d = hdOn ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+    if (!force && W === innerWidth && H === innerHeight && d === lastDPR) return;
+    DPR = d; lastDPR = d;
+    W = innerWidth; H = innerHeight;
+    UNIT = Math.min(W, H) / REF;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    viewDirty = true;
+  };
+  const refit = () => { [60, 250, 700].forEach(d => setTimeout(() => fit(false), d)); };
+  fit(true);
+  addEventListener('resize', refit);
+  addEventListener('orientationchange', refit);
+
+  const TICK_HZ = 8, F0 = 220, BOWL_K = 3;
+  const wrapA = x => Math.atan2(Math.sin(x), Math.cos(x));
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const A_CTR = MODE_PH.map((p, k) => k < 3 ? 0 : wrapA(p));
+  const mouse = { x: W / 2, y: H / 2 };
+  let pmx = mouse.x, pmy = mouse.y;
+  let menuOpen = false, gest = null;
+  const VIEW = { k: 1, x: 0, y: 0 };
+
+  const LAYERS = [
+    ['rings', 'Mode rings'], ['webs', 'Ring webs'], ['binding', 'Entanglement links'], ['yrings', 'Y-frame rings'],
+    ['chords', 'Fano chords'], ['chain', 'Reading chain'], ['ring', 'Spin-top ring'], ['arms', 'Fano arms'],
+    ['bloch', 'Bloch spins and axis'], ['dial', 'Spectral dial'], ['echo', 'Echo curve'], ['echoGap', 'Echo closure gap'], ['morph', 'Morph (stretch and squash)'], ['cursor', 'Cursor']
+  ];
+  const LAYER_DEFAULT = { rings: true, webs: true, binding: true, yrings: true, chords: false, chain: false, ring: false, arms: false, bloch: false, dial: false, echo: false, echoGap: false, morph: true, cursor: false };
+  const SLIDERS = [
+    ['master', 'Master volume', 0, 3, 0.05],
+    ['N', 'N modes', 0, 2, 0.05],
+    ['eternal', 'Eternal modes', 0, 2, 0.05],
+    ['spiral', 'Spiral modes', 0, 2, 0.05],
+    ['lines', 'Fano line swell', 0, 2, 0.05],
+    ['bind', 'Entanglement swell', 0, 2, 0.05],
+    ['own', 'Ownership (what you wrote)', 0, 3, 0.05],
+    ['bright', 'Brightness range', 0, 2, 0.05],
+    ['pan', 'Stereo pan', 0, 1, 0.05]
+  ];
+  const AUDIO_BASE = { on: true, bowlFade: true, master: 1.6, N: 1, eternal: 1, spiral: 1, lines: 1, bind: 1, own: 1, bright: 1, pan: 1 };
+  const SM = {};
+
+  const retire = (c, out, nodes) => {
+    const t = c.currentTime;
+    out.gain.cancelScheduledValues(t);
+    out.gain.setTargetAtTime(0, t, 0.02);
+    setTimeout(() => {
+      nodes.forEach(n => { try { n.stop(); } catch (e) {} });
+      try { out.disconnect(); } catch (e) {}
+    }, 200);
+  };
+
+  function makeShimmer(c, out) {
+    const sg = c.createGain(), lp = c.createBiquadFilter(), oscs = [], base = 147, R = [1, 2.76, 5.4, 8.93];
+    sg.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 3200;
+    sg.connect(lp); lp.connect(out);
+    R.forEach((r, i) => {
+      for (const d of [-1, 1]) {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.value = base * r + d * (0.7 + 0.5 * i); g.gain.value = 0.5 / (1 + 1.6 * i);
+        o.connect(g); g.connect(sg); o.start(); oscs.push(o);
+      }
+    });
+    return {
+      nodes: oscs,
+      tick(X, t) {
+        const lvl = Math.min(1, X.ownMax * 2) * Math.sqrt(X.vn), bend = 1 + 0.05 * clamp(X.omega, -1, 1);
+        sg.gain.setTargetAtTime(X.ownG * 0.1 * lvl, t, 0.3);
+        oscs.forEach((o, j) => { const i = j >> 1, d = (j & 1) ? 1 : -1; o.frequency.setTargetAtTime(base * R[i] * bend + d * (0.7 + 0.5 * i), t, 0.5); });
+      }
+    };
+  }
+
+  function makeWammy(c, out, send, level) {
+    const o = c.createOscillator(), vib = c.createOscillator(), vg = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain();
+    o.type = 'sawtooth'; o.frequency.value = 140; vib.type = 'sine'; vib.frequency.value = 4.6; vg.gain.value = 0;
+    lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 1.2; g.gain.value = 0;
+    vib.connect(vg); vg.connect(o.frequency); o.connect(lp); lp.connect(g); g.connect(out);
+    if (send) g.connect(send);
+    o.start(); vib.start();
+    return {
+      nodes: [o, vib],
+      tick(X, t) {
+        const lvl = Math.min(1, X.ownMax * 2) * Math.sqrt(X.vn);
+        g.gain.setTargetAtTime(X.ownG * level * lvl, t, 0.35);
+        o.frequency.setTargetAtTime(110 + 520 * Math.min(1, X.ownMax * 1.5), t, 0.4);
+        lp.frequency.setTargetAtTime(450 + 1300 * lvl, t, 0.3);
+        vg.gain.setTargetAtTime(3 + 9 * lvl, t, 0.3);
+      }
+    };
+  }
+
+  function audioBells(c, bus) {
+    const out = c.createGain(), sOut = c.createGain(), lp = c.createBiquadFilter(), osc = [], gn = [];
+    out.gain.value = 3;
+    sOut.connect(bus);
+    lp.type = 'lowpass'; lp.frequency.value = 800; lp.Q.value = 0.7;
+    lp.connect(out); out.connect(bus);
+    for (let k = 0; k < 7; k++) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = F0; g.gain.value = 0;
+      o.connect(g); g.connect(lp); o.start();
+      osc.push(o); gn.push(g);
+    }
+    const sh = makeShimmer(c, sOut);
+    return {
+      tick(X, t) {
+        for (let k = 0; k < 7; k++) {
+          osc[k].frequency.setTargetAtTime(F0 + X.df[k], t, 0.08);
+          gn[k].gain.setTargetAtTime(X.amp[k], t, k >= 3 ? 0.03 : 0.08);
+        }
+        lp.frequency.setTargetAtTime(500 + 3500 * X.br * X.bright, t, 0.15);
+        sh.tick(X, t);
+      },
+      destroy() { retire(c, out, osc); retire(c, sOut, sh.nodes); }
+    };
+  }
+
+  const clipCurve = k => {
+    const n = 2048, cv = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i * 2 / (n - 1) - 1; cv[i] = Math.tanh(k * x) / Math.tanh(k); }
+    return cv;
+  };
+  const SY_BASE = 110, SY_RATIO = [1, 1.5, 2, 0.5, 3, 4, 4], SY_TYPE = ['sawtooth', 'sawtooth', 'sawtooth', 'triangle', 'square', 'sawtooth', 'sawtooth'];
+
+  function audioSolar(c, bus) {
+    const out = c.createGain(), pump = c.createGain(), sum = c.createGain(), lp = c.createBiquadFilter(), sh = c.createWaveShaper();
+    const dly = c.createDelay(1), fb = c.createGain(), dlp = c.createBiquadFilter(), wet = c.createGain();
+    out.gain.value = 0.12;
+    lp.type = 'lowpass'; lp.Q.value = 4; lp.frequency.value = 600;
+    sh.curve = clipCurve(1.6);
+    dly.delayTime.value = 3 / TICK_HZ; fb.gain.value = 0.33;
+    dlp.type = 'lowpass'; dlp.frequency.value = 2400; wet.gain.value = 0.4;
+    sum.connect(lp); lp.connect(sh); sh.connect(pump); pump.connect(out);
+    pump.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(wet); wet.connect(out);
+    out.connect(bus);
+    const osc = [], gn = [];
+    for (let k = 0; k < 7; k++) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = SY_TYPE[k]; o.frequency.value = SY_BASE * SY_RATIO[k]; g.gain.value = 0;
+      o.connect(g); g.connect(sum); o.start();
+      osc.push(o); gn.push(g);
+    }
+    const wm = makeWammy(c, out, dly, 0.5);
+    return {
+      tick(X, t) {
+        for (let k = 0; k < 7; k++) {
+          osc[k].frequency.setTargetAtTime(SY_BASE * SY_RATIO[k] + X.df[k] * 2, t, 0.06);
+          gn[k].gain.setTargetAtTime(X.amp[k] * 0.9 * (k === 3 ? 1.5 : 1), t, 0.07);
+        }
+        lp.frequency.setTargetAtTime(300 + 5200 * X.br * X.bright, t, 0.08);
+        if (tickN % 4 === 0) {
+          pump.gain.cancelScheduledValues(t);
+          pump.gain.setTargetAtTime(0.45, t, 0.01);
+          pump.gain.setTargetAtTime(1, t + 0.04, 0.09);
+        }
+        wm.tick(X, t);
+      },
+      destroy() { retire(c, out, osc.concat(wm.nodes)); }
+    };
+  }
+
+  const OB_BASE = 55;
+  const OB_DARK = [1, 16 / 15, 6 / 5, 0.5, 45 / 32, 2, 17 / 8], OB_LITE = [1, 5 / 4, 3 / 2, 0.5, 2, 5 / 2, 3];
+  const OB_TYPE = ['sawtooth', 'sawtooth', 'sawtooth', 'triangle', 'square', 'sawtooth', 'sawtooth'];
+
+  function audioObsidian(c, bus) {
+    const out = c.createGain(), sum = c.createGain(), lpA = c.createBiquadFilter(), lpB = c.createBiquadFilter(), sh = c.createWaveShaper();
+    const gD = c.createGain(), gC = c.createGain(), mix = c.createGain();
+    const dly = c.createDelay(2), fb = c.createGain(), dlp = c.createBiquadFilter(), wet = c.createGain();
+    out.gain.value = 0.14;
+    lpA.type = 'lowpass'; lpA.Q.value = 3; lpA.frequency.value = 200;
+    lpB.type = 'lowpass'; lpB.Q.value = 0.8; lpB.frequency.value = 600;
+    sh.curve = clipCurve(4);
+    gD.gain.value = 1; gC.gain.value = 0.2;
+    dly.delayTime.value = 0.75; fb.gain.value = 0.45; dlp.type = 'lowpass'; dlp.frequency.value = 1800; wet.gain.value = 0.25;
+    sum.connect(lpA); lpA.connect(sh); sh.connect(gD); gD.connect(mix);
+    sum.connect(lpB); lpB.connect(gC); gC.connect(mix);
+    mix.connect(out); mix.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(wet); wet.connect(out);
+    out.connect(bus);
+    const osc = [], gn = [];
+    for (let k = 0; k < 7; k++) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = OB_TYPE[k]; o.frequency.value = OB_BASE * OB_DARK[k]; g.gain.value = 0;
+      o.connect(g); g.connect(sum); o.start();
+      osc.push(o); gn.push(g);
+    }
+    const wm = makeWammy(c, out, dly, 0.45);
+    return {
+      tick(X, t) {
+        const r = X.rad;
+        for (let k = 0; k < 7; k++) {
+          const ratio = OB_DARK[k] + (OB_LITE[k] - OB_DARK[k]) * r;
+          osc[k].frequency.setTargetAtTime(OB_BASE * ratio + X.df[k] * (1 + 2 * r), t, 0.4);
+          gn[k].gain.setTargetAtTime(X.amp[k] * 0.8 * (k === 3 ? 1.6 : 1), t, 0.1);
+        }
+        lpA.frequency.setTargetAtTime(120 + 700 * X.br * X.bright + 900 * r, t, 0.2);
+        lpB.frequency.setTargetAtTime(300 + 6500 * r * X.bright, t, 0.25);
+        gD.gain.setTargetAtTime(1 - 0.7 * r, t, 0.3);
+        gC.gain.setTargetAtTime(0.2 + 0.8 * r, t, 0.3);
+        fb.gain.setTargetAtTime(0.45 + 0.25 * r, t, 0.4);
+        wet.gain.setTargetAtTime(0.25 + 0.4 * r, t, 0.4);
+        wm.tick(X, t);
+      },
+      destroy() { retire(c, out, osc.concat(wm.nodes)); }
+    };
+  }
+
+  const TW_SEMI = [0, 7, 12, 0, 4, 13, 17], TW_PAN = [-0.2, 0.1, 0.35, 0, -0.45, 0.5, -0.1], TW_PERIOD = 2;
+  const ksBuffer = (c, freq, seconds, damp) => {
+    const sr = c.sampleRate, len = Math.floor(sr * seconds), N = Math.max(2, Math.round(sr / freq));
+    const buf = c.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    let mean = 0;
+    for (let i = 0; i < N; i++) { d[i] = (Math.random() * 2 - 1) * 0.6 + ((i / N) * 2 - 1) * 0.4; mean += d[i]; }
+    mean /= N;
+    for (let i = 0; i < N; i++) d[i] -= mean;
+    for (let i = N; i < len; i++) d[i] = damp * 0.5 * (d[i - N] + (i - N - 1 >= 0 ? d[i - N - 1] : 0));
+    return buf;
+  };
+
+  function audioTwang(c, bus) {
+    const out = c.createGain(), body = c.createBiquadFilter(), lp = c.createBiquadFilter();
+    out.gain.value = 0.42;
+    body.type = 'peaking'; body.frequency.value = 190; body.gain.value = 7; body.Q.value = 1.4;
+    lp.type = 'lowpass'; lp.frequency.value = 2000; lp.Q.value = 0.5;
+    lp.connect(body); body.connect(out); out.connect(bus);
+    const bufs = TW_SEMI.map((s, k) => k === 3 ? null : ksBuffer(c, 55 * Math.pow(2, s / 12), 2.4, 0.994));
+    const dro = c.createOscillator(), dlp = c.createBiquadFilter(), tg = c.createGain(), dg = c.createGain();
+    const lfo = c.createOscillator(), ld = c.createGain();
+    dro.type = 'sawtooth'; dro.frequency.value = 55;
+    dlp.type = 'lowpass'; dlp.frequency.value = 200; dlp.Q.value = 2;
+    tg.gain.value = 0.5; dg.gain.value = 0;
+    lfo.type = 'sine'; lfo.frequency.value = 5; ld.gain.value = 0.5;
+    dro.connect(dlp); dlp.connect(tg); tg.connect(dg); dg.connect(lp);
+    lfo.connect(ld); ld.connect(tg.gain);
+    dro.start(); lfo.start();
+    const acc = new Array(7).fill(0);
+    const pluck = (k, vel, t, det) => {
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = bufs[k]; s.playbackRate.value = 1 + det;
+      g.gain.value = vel * 0.9;
+      s.connect(g);
+      if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = TW_PAN[k]; g.connect(p); p.connect(lp); }
+      else g.connect(lp);
+      s.start(t);
+    };
+    return {
+      tick(X, t) {
+        for (const k of [0, 1, 2, 4, 5, 6]) {
+          acc[k] += Math.abs(X.df[k]) * TWO_PI / TICK_HZ;
+          if (acc[k] >= TW_PERIOD * TWO_PI) {
+            acc[k] %= TW_PERIOD * TWO_PI;
+            const vel = Math.min(1.2, 5 * (X.amp[k] + X.ownTerm[k]));
+            if (vel > 0.04) pluck(k, vel, t, X.df[k] * 0.004);
+          }
+        }
+        lfo.frequency.setTargetAtTime(3 + 9 * X.conc, t, 0.2);
+        dg.gain.setTargetAtTime(Math.min(1, (X.amp[0] + X.amp[3]) * 2.2) * 0.5, t, 0.1);
+        dlp.frequency.setTargetAtTime(110 + 500 * X.br * X.bright, t, 0.15);
+        lp.frequency.setTargetAtTime(700 + 3300 * X.br * X.bright, t, 0.1);
+      },
+      destroy() { retire(c, out, [dro, lfo]); }
+    };
+  }
+
+  const FLAVORS = [
+    {
+      id: 'bells', name: '1 · Bells', shape: 'circle', size: 1, stride: 1, nest: false, glow: false, glowK: 1, chordFill: false, fade: 0.2, cursor: 'pearl',
+      palette: ['255,107,107', '255,234,167', '255,215,0', '78,205,196', '69,183,209', '150,206,180', '187,107,217'],
+      axLo: [120, 150, 255], axHi: [255, 215, 0], echo: '225,215,255', gold: '255,215,0', line: '210,200,230', ptA: '190,205,255', ptB: '255,205,150', lead: '40,40,60',
+      chord: h => 'hsl(' + h + ',70%,65%)', audio: audioBells
+    },
+    {
+      id: 'obsidian', name: '2 · Obsidian', shape: 'star5', shapes: ['star5', 'star5', 'star5', 'star6', 'star6', 'star7', 'star7'], size: 1.1, stride: 1, nest: false, glow: false, glowK: 1, chordFill: true, fade: 0.18, cursor: 'shard',
+      tint: {
+        dark: { palette: ['110,14,26', '64,70,92', '140,120,92', '70,40,64', '96,98,110', '150,34,40', '40,52,70'], axLo: '70,70,95', axHi: '150,40,50', echo: '120,110,130', gold: '150,120,70', line: '110,70,80', ptA: '100,110,140', ptB: '150,70,60', lead: '0,0,0' },
+        lite: { palette: ['255,196,70', '110,215,120', '255,150,60', '80,200,200', '255,235,150', '170,230,80', '255,125,140'], axLo: '120,230,160', axHi: '255,200,70', echo: '255,240,200', gold: '255,215,100', line: '255,220,160', ptA: '160,230,190', ptB: '255,190,90', lead: '60,30,0' }
+      },
+      chord: h => {
+        const r = V.rad || 0, f = h / 360;
+        const hue = ((350 + f * 25) * (1 - r) + (400 + f * 90) * r) % 360;
+        return 'hsl(' + hue.toFixed(0) + ',' + (40 + 50 * r).toFixed(0) + '%,' + (24 + 28 * r).toFixed(0) + '%)';
+      },
+      audio: audioObsidian
+    },
+    {
+      id: 'earth', name: '3 · Strata', shape: 'square', size: 1.1, stride: 2, nest: true, glow: false, glowK: 1, chordFill: false, fade: 0.2, cursor: 'nest',
+      palette: ['176,112,64', '150,120,70', '110,126,92', '90,108,122', '128,84,104', '160,72,52', '196,160,84'],
+      axLo: [110, 120, 130], axHi: [200, 160, 60], echo: '190,170,130', gold: '196,160,84', line: '150,125,95', ptA: '130,150,160', ptB: '190,140,80', lead: '20,14,8',
+      chord: h => 'hsl(' + (20 + h / 360 * 40) + ',38%,46%)', audio: audioTwang
+    },
+    {
+      id: 'solarprism', name: '4 · Solarprism', shape: 'tri', size: 1.25, stride: 1, nest: false, glow: true, glowK: 0.5, chordFill: true, fade: 0.3, cursor: 'prism',
+      palette: ['220,20,70', '255,120,0', '235,200,0', '0,185,100', '0,120,240', '120,50,210', '215,0,160'],
+      axLo: [190, 60, 255], axHi: [0, 255, 170], echo: '255,140,255', gold: '255,200,0', line: '255,120,200', ptA: '120,200,255', ptB: '255,150,60', lead: '10,6,18',
+      chord: h => 'hsl(' + h + ',100%,48%)', audio: audioSolar
+    }
+  ];
+  FLAVORS.forEach(f => { f.rgb = f.palette ? f.palette.map(c => 'rgb(' + c + ')') : []; });
+
+  const SET = { flavor: 0, layers: Object.assign({}, LAYER_DEFAULT), audio: Object.assign({}, AUDIO_BASE), vis: { bright: 1, hd: true } };
+  let V = FLAVORS[0];
+  const FX = { df: new Array(7).fill(0), amp: new Array(7).fill(0), ownTerm: new Array(7).fill(0), br: 0, bright: 1, vol: 0, conc: 0, vn: 0, ownMax: 0, ownG: 1, rad: 0, omega: 0 };
+
+  const lerpC = (a, b, t) => {
+    const x = a.split(',').map(Number), y = b.split(',').map(Number);
+    return x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',');
+  };
+  function updateTint() {
+    if (!V.tint) return;
+    const t = FX.rad, D = V.tint.dark, L = V.tint.lite;
+    V.palette = D.palette.map((c, k) => lerpC(c, L.palette[k], t));
+    V.rgb = V.palette.map(c => 'rgb(' + c + ')');
+    V.axLo = lerpC(D.axLo, L.axLo, t).split(',').map(Number);
+    V.axHi = lerpC(D.axHi, L.axHi, t).split(',').map(Number);
+    ['echo', 'gold', 'line', 'ptA', 'ptB', 'lead'].forEach(key => { V[key] = lerpC(D[key], L[key], t); });
+    V.rad = t;
+  }
+
+  const AUD = { ctx: null, bus: null, pan: null, master: null, cur: null };
+  function buildFlavorAudio() {
+    if (!AUD.ctx) return;
+    if (AUD.cur) { try { AUD.cur.destroy(); } catch (e) {} AUD.cur = null; }
+    AUD.cur = FLAVORS[SET.flavor].audio(AUD.ctx, AUD.bus);
+  }
+
+  const cursorEl = $('cursor');
+  function setFlavor(i) {
+    SET.flavor = i; V = FLAVORS[i];
+    cursorEl.className = 'cursor-indicator c-' + V.cursor;
+    updateTint();
+    buildFlavorAudio();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  }
+  cursorEl.className = 'cursor-indicator c-' + V.cursor;
+
+  function audioStart() {
+    if (AUD.ctx) {
+      if (AUD.ctx.state === 'suspended') AUD.ctx.resume();
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const c = new AC();
+    AUD.ctx = c;
+    AUD.bus = c.createGain();
+    AUD.pan = c.createStereoPanner ? c.createStereoPanner() : null;
+    AUD.master = c.createGain();
+    AUD.master.gain.value = 0;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.01; comp.release.value = 0.3;
+    const lim = c.createDynamicsCompressor();
+    lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    AUD.bus.connect(AUD.pan || AUD.master);
+    if (AUD.pan) AUD.pan.connect(AUD.master);
+    AUD.master.connect(comp); comp.connect(lim); lim.connect(c.destination);
+    buildFlavorAudio();
+    if (c.state === 'suspended') c.resume();
+  }
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => addEventListener(ev, audioStart, { passive: true }));
+
+  function updateFeatures() {
+    const A = SET.audio;
+    ['N', 'eternal', 'spiral', 'lines', 'bind', 'own'].forEach(id => { SM[id] = SM[id] === undefined ? A[id] : SM[id] + (A[id] - SM[id]) * 0.4; });
+    if (!menuOpen) bowl = bowl * DECAY + epsNow / EPS_BASE;
+    FX.vol = A.bowlFade ? 1 - Math.exp(-bowl / BOWL_K) : 1;
+    const cur = coef.map(carg);
+    if (prevArg) {
+      for (let k = 0; k < 7; k++) FX.df[k] = (wrapA(cur[k] - prevArg[k] - A_CTR[k]) + A_CTR[k]) * TICK_HZ / TWO_PI;
+    }
+    prevArg = cur;
+    const line = new Array(7).fill(0), bind = new Array(7).fill(0);
+    FANO_LINES.forEach(([a, b, c]) => {
+      const g = cabs(coef[a]) * cabs(coef[b]) * cabs(coef[c]);
+      line[a] += g; line[b] += g; line[c] += g;
+    });
+    const t34 = cabs(coef[3]) * cabs(coef[4]), t56 = cabs(coef[5]) * cabs(coef[6]), tt = t34 + t56, Ent = concNow * mWt;
+    if (tt > 1e-9) { bind[3] = bind[4] = 0.15 * Ent * t34 / tt; bind[5] = bind[6] = 0.15 * Ent * t56 / tt; }
+    for (let k = 0; k < 7; k++) {
+      const g = k < 3 ? SM.N : k < 5 ? SM.eternal : SM.spiral;
+      FX.amp[k] = Math.min(1, cabs(coef[k])) * (0.3 + 0.7 * resonance[k]) * 0.2 * g + SM.lines * line[k] + SM.bind * bind[k];
+      FX.ownTerm[k] = 0.1 * SM.own * own[k];
+    }
+    FX.br = Math.min(1, Wres / W_CEIL);
+    FX.bright = A.bright;
+    FX.conc = conc;
+    FX.vn = Math.min(1, epsNow / EPS_BASE);
+    FX.ownMax = Math.max(...own);
+    FX.ownG = SM.own;
+    FX.omega = omegaS;
+    FX.rad += (clamp(0.7 * FX.br + 1.5 * wSp, 0, 1) - FX.rad) * 0.08;
+    updateTint();
+  }
+
+  function voiceTick() {
+    updateFeatures();
+    const c = AUD.ctx;
+    if (!c || c.state !== 'running' || !AUD.cur) return;
+    const t = c.currentTime, A = SET.audio;
+    AUD.master.gain.setTargetAtTime(A.on ? 0.75 * FX.vol * A.master : 0, t, 0.1);
+    if (AUD.pan) AUD.pan.pan.setTargetAtTime(-Math.tanh(2 * zeta) * A.pan, t, 0.15);
+    AUD.cur.tick(FX, t);
+  }
+
+  const P_ = [], COUNTS = [18, 18, 18, 30, 30, 40, 40];
+  COUNTS.forEach((n, k) => { for (let i = 0; i < n; i++) P_.push({ k, phi: (i / n) * TWO_PI, x: 0, y: 0, a: 0, rot: 0 }); });
+  const Y_COUNTS = [10, 10, 10, 14, 14, 16, 16], YP_ = [];
+  Y_COUNTS.forEach((n, k) => { for (let i = 0; i < n; i++) YP_.push({ k, phi: (i / n) * TWO_PI + 0.2, x: 0, y: 0, a: 0, rot: 0 }); });
+
+  const FM = { a: 1, b: 0, d: 1 };
+  function updateField() {
+    const z = psi[CIM], mag = cabs(z);
+    let a = 1, b = 0, d = 1;
+    if (mag > 1e-6 && SET.layers.morph) {
+      const mu = chainMu(psi), rho = Math.min(6, Math.max(1 / 6, mu[0] / -mu[1]));
+      const w = Math.min(1, mag / 0.25), sx = Math.pow(rho, w / 4), sy = 1 / sx, t = carg(z) / 2, c = Math.cos(t), s = Math.sin(t);
+      a = sx * c * c + sy * s * s;
+      b = (sx - sy) * c * s;
+      d = sx * s * s + sy * c * c;
+    }
+    FM.a += (a - FM.a) * 0.1;
+    FM.b += (b - FM.b) * 0.1;
+    FM.d += (d - FM.d) * 0.1;
+  }
+  const warp = (x, y) => [FM.a * x + FM.b * y, FM.b * x + FM.d * y];
+
+  function readProbes() {
+    for (const p of P_) {
+      const c = coef[p.k], m = cabs(c), r = m * SCALE, th = carg(c);
+      const q = warp(r * Math.cos(th + p.phi), r * Math.sin(th + p.phi));
+      p.x = q[0]; p.y = q[1]; p.a = m; p.rot = th + p.phi;
+    }
+  }
+  function readYProbes() {
+    for (const p of YP_) {
+      const c = ycoef[p.k], m = cabs(c), r = Math.min(m, 1.4) * SCALE, th = carg(c);
+      const q = warp(r * Math.cos(th + p.phi), r * Math.sin(th + p.phi));
+      p.x = q[0]; p.y = q[1]; p.a = Math.min(1, m); p.rot = th + p.phi;
+    }
+  }
+
+  const ANCH = [0, 1, 2, 3, 4, 5, 6].map(k => P_.findIndex(p => p.k === k));
+  const RS = ANCH;
+  const YA = [0, 1, 2].map(k => YP_.findIndex(p => p.k === k));
+
+  const SHAPE_K = { circle: 1, tri: 1.4, square: 1.15 };
+  function pathShape(x, y, r, rot, shape) {
+    ctx.beginPath();
+    if (shape === 'circle') { ctx.arc(x, y, r, 0, TWO_PI); return; }
+    if (shape.charAt(0) === 's' && shape.charAt(1) === 't') {
+      const m = +shape.slice(4), rr2 = r * 1.5;
+      for (let i = 0; i < 2 * m; i++) {
+        const a = rot - Math.PI / 2 + i * Math.PI / m, q = i % 2 ? rr2 * 0.46 : rr2, px = x + q * Math.cos(a), py = y + q * Math.sin(a);
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.closePath();
+      return;
+    }
+    const n = shape === 'tri' ? 3 : 4, off = shape === 'tri' ? -Math.PI / 2 : Math.PI / 4, rr = r * SHAPE_K[shape];
+    for (let i = 0; i < n; i++) {
+      const a = rot + off + i * TWO_PI / n, px = x + rr * Math.cos(a), py = y + rr * Math.sin(a);
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+  }
+  let gk = 1;
+  const comp = g => {
+    const on = g && V.glow;
+    ctx.globalCompositeOperation = on ? 'lighter' : 'source-over';
+    gk = on ? V.glowK : 1;
+  };
+  const ga = a => a * gk;
+
+  function arrowLine(x1, y1, x2, y2, rgbaPrefix, alpha, lw) {
+    const g = ctx.createLinearGradient(x1, y1, x2, y2);
+    g.addColorStop(0, rgbaPrefix + (alpha * 0.12).toFixed(3) + ')');
+    g.addColorStop(1, rgbaPrefix + alpha.toFixed(3) + ')');
+    ctx.strokeStyle = g; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+
+  function drawRings() {
+    for (let i = 0; i < P_.length; i++) {
+      const p = P_[i];
+      if (V.stride > 1 && i % V.stride) continue;
+      const a = Math.min(1, p.a), o = own[p.k], r = (1.5 + 3 * a + 2.5 * o) * V.size;
+      ctx.globalAlpha = ga(Math.min(1, 0.12 + 0.7 * a + 0.5 * o));
+      ctx.fillStyle = V.rgb[p.k];
+      pathShape(p.x, p.y, r, p.rot, V.shapes ? V.shapes[p.k] : V.shape); ctx.fill();
+      if (V.nest && a > 0.12) {
+        ctx.strokeStyle = V.rgb[p.k]; ctx.lineWidth = 1; ctx.globalAlpha = ga(Math.min(0.8, 0.15 + 0.6 * a));
+        for (let s = 1; s <= 2; s++) { pathShape(p.x, p.y, r * (1 + 0.9 * s), p.rot + 0.4 * s, V.shapes ? V.shapes[p.k] : V.shape); ctx.stroke(); }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawWebs() {
+    if (PhiS <= 0.5) return;
+    ctx.lineWidth = 1; ctx.globalAlpha = ga(0.1);
+    for (let i = 0; i < P_.length; i++) {
+      const p = P_[i];
+      for (let j = i + 1; j < P_.length; j++) {
+        const q = P_[j];
+        if (p.k !== q.k) continue;
+        const dx = p.x - q.x, dy = p.y - q.y;
+        if (dx * dx + dy * dy < 1e4) {
+          ctx.strokeStyle = V.rgb[p.k];
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawChords() {
+    const amps = ANCH.map(idx => P_[idx].a);
+    const gm = FANO_LINES.map(([a, b, c]) => Math.cbrt(amps[a] * amps[b] * amps[c]));
+    let bi = 0;
+    gm.forEach((g, i) => { if (g > gm[bi]) bi = i; });
+    FANO_LINES.forEach(([a, b, c], i) => {
+      const pa = P_[ANCH[a]], pb = P_[ANCH[b]], pc = P_[ANCH[c]], on = i === bi;
+      const hue = (((carg(coef[a]) + carg(coef[b]) + carg(coef[c])) * 180 / Math.PI) % 360 + 360) % 360;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.lineTo(pc.x, pc.y); ctx.closePath();
+      if (V.chordFill) {
+        ctx.globalAlpha = Math.min(0.5, 0.02 + 0.35 * gm[i] + (on ? 0.1 : 0));
+        ctx.fillStyle = V.chord(hue); ctx.fill();
+        ctx.globalAlpha = Math.min(0.85, 0.12 + 0.55 * gm[i]);
+        ctx.lineWidth = on ? 2 : 1.4; ctx.strokeStyle = 'rgb(' + V.lead + ')'; ctx.stroke();
+      } else {
+        ctx.globalAlpha = Math.min(0.7, 0.03 + 0.45 * gm[i] + (on ? 0.15 : 0));
+        ctx.lineWidth = on ? 1.5 : 1; ctx.strokeStyle = V.chord(hue); ctx.stroke();
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBinding() {
+    const t34 = cabs(coef[3]) * cabs(coef[4]), t56 = cabs(coef[5]) * cabs(coef[6]), tt = t34 + t56, E = 0.5 * (cEnv + concNow) * mWt;
+    if (tt < 1e-9 || E < 0.01) return;
+    ctx.lineWidth = 1;
+    [[3, 4, t34], [5, 6, t56]].forEach(([a, b, t]) => {
+      const al = Math.min(0.28, 0.5 * E * t / tt);
+      if (al < 0.01) return;
+      ctx.globalAlpha = ga(al); ctx.strokeStyle = V.rgb[a];
+      ctx.beginPath();
+      for (let i = 0; i < COUNTS[a]; i++) { const p = P_[RS[a] + i], q = P_[RS[b] + i]; ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); }
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawYRings() {
+    ctx.lineWidth = 1;
+    for (const p of YP_) {
+      const a = p.a;
+      ctx.globalAlpha = ga(0.15 + 0.6 * a);
+      ctx.strokeStyle = V.rgb[p.k];
+      pathShape(p.x, p.y, (2.5 + 3 * a) * V.size, p.rot, V.shapes ? V.shapes[p.k] : V.shape);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawChain() {
+    ctx.globalAlpha = 1;
+    for (const [s0, s1] of [[2, 1], [1, 0]]) {
+      const al = Math.min(0.8, 1.5 * Math.min(1, cabs(ycoef[s0]))) * gk;
+      if (al < 0.02) continue;
+      const p = YP_[YA[s0]], q = YP_[YA[s1]];
+      arrowLine(p.x, p.y, q.x, q.y, 'rgba(' + V.palette[s0] + ',', al, 1.5);
+    }
+  }
+
+  const YAW = 0.55, PIT = 0.42, cY = Math.cos(YAW), sY = Math.sin(YAW), cP = Math.cos(PIT), sP = Math.sin(PIT);
+  const tiltH = [0, 0]; let pole = 0, coreB = null;
+  function coreRot(e) {
+    const hm = Math.hypot(tiltH[0], tiltH[1]);
+    if (hm < 1e-6) return e;
+    const al = 0.9 * Math.min(1, hm), dx = tiltH[0] / hm, dy = tiltH[1] / hm, k = [0, -dy, dx];
+    const ca = Math.cos(al), sa = Math.sin(al), kv = k[0] * e[0] + k[1] * e[1] + k[2] * e[2];
+    const cr = [k[1] * e[2] - k[2] * e[1], k[2] * e[0] - k[0] * e[2], k[0] * e[1] - k[1] * e[0]];
+    return [0, 1, 2].map(i => e[i] * ca + cr[i] * sa + k[i] * kv * (1 - ca));
+  }
+  function corePt(cx, cy, R, e) {
+    const q = coreRot(e), x = q[1], y = q[0], z = q[2];
+    const x1 = x * cY + z * sY, z1 = -x * sY + z * cY, y1 = y * cP - z1 * sP, z2 = y * sP + z1 * cP, k = 1 / (1 - 0.22 * z2);
+    return [cx + R * x1 * k, cy - R * y1 * k, k];
+  }
+  function updateCore() {
+    coreB = bloch2(psi);
+    if (coreB) {
+      tiltH[0] += ((coreB.r1[0] + coreB.r2[0]) / 2 - tiltH[0]) * 0.15;
+      tiltH[1] += ((coreB.r1[1] + coreB.r2[1]) / 2 - tiltH[1]) * 0.15;
+      pole += ((coreB.r1[2] + coreB.r2[2]) / 2 - pole) * 0.15;
+    }
+  }
+
+  function drawCore() {
+    const F = frame3(psi), B = coreB, L = SET.layers;
+    if (!F) return;
+    const cx = 0, cy = 0, R = SCALE * 0.42, so = (clamp(pole / 0.95, -1, 1) + 1) / 2;
+    const ax = [0, 1, 2].map(i => Math.round(V.axLo[i] + (V.axHi[i] - V.axLo[i]) * so)).join(',');
+    const c0 = corePt(cx, cy, R, [0, 0, 0]), a0 = corePt(cx, cy, R, [0, 1, 0]), a1 = corePt(cx, cy, R, [0, 0, 1]);
+    const sd = ((a0[0] - c0[0]) * (a1[1] - c0[1]) - (a0[1] - c0[1]) * (a1[0] - c0[0])) > 0 ? 1 : -1;
+    if (L.ring) {
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(' + ax + ',0.18)'; ctx.globalAlpha = 1; ctx.beginPath();
+      for (let t = 0; t <= 48; t++) { const a = t / 48 * TWO_PI, p = corePt(cx, cy, R, [0, Math.cos(a), Math.sin(a)]); t ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+      ctx.stroke();
+    }
+    if (L.dial) {
+      const dial = a => corePt(cx, cy, R, [0, Math.cos(sd * a), Math.sin(sd * a)]);
+      const vnow = Math.min(1, epsNow / EPS_BASE);
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgb(' + ax + ')'; ctx.globalAlpha = 0.45; ctx.beginPath();
+      for (let t = 0; t <= 36; t++) { const p = dial(chi * t / 36); t ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+      ctx.stroke();
+      const g0 = dial(0), g1 = dial(chi);
+      ctx.lineWidth = 1; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.moveTo(g0[0], g0[1]); ctx.lineTo(g1[0], g1[1]); ctx.stroke();
+      const marks = [[0, (chiU + 0) / 3], [1, (chiU + TWO_PI) / 3], [2, (chiU + 2 * TWO_PI) / 3], [3, MODE_PH[3]], [4, MODE_PH[4]], [5, MODE_PH[5]], [6, MODE_PH[6]]];
+      for (const [k, th] of marks) {
+        const q = dial(th), m = Math.min(1, cabs(psi[k]) > 0 ? cabs(coef[k]) : 0), al = k < 3 ? (1 + Math.cos(th - omegaS)) / 2 : 0;
+        ctx.fillStyle = V.rgb[k]; ctx.globalAlpha = 0.3 + 0.5 * m + 0.2 * vnow * al;
+        ctx.beginPath(); ctx.arc(q[0], q[1], (2 + 3 * m + 3 * vnow * al) * q[2], 0, TWO_PI); ctx.fill();
+      }
+      if (vnow > 0.02) {
+        const n = dial(omegaS);
+        ctx.strokeStyle = 'rgb(' + V.gold + ')'; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.6 * vnow;
+        ctx.beginPath(); ctx.moveTo(c0[0], c0[1]); ctx.lineTo(n[0], n[1]); ctx.stroke();
+      }
+    }
+    if (L.echo || L.echoGap) {
+      const wt = coef.map(z => cabs2(z)), th = [0, 1, 2].map(k => wrapA((chiU + TWO_PI * k) / 3)).concat([3, 4, 5, 6].map(k => wrapA(MODE_PH[k])));
+      const ep = t => { let x = 0, y = 0; for (let k = 0; k < 7; k++) { x += wt[k] * Math.cos(th[k] * t); y += wt[k] * Math.sin(th[k] * t); } return corePt(cx, cy, R, [0, x, sd * y]); };
+      if (L.echo) {
+        ctx.strokeStyle = 'rgb(' + V.echo + ')'; ctx.lineWidth = 1; ctx.globalAlpha = 0.4; ctx.beginPath();
+        for (let i = 0; i <= 96; i++) { const p = ep(i / 8); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+        ctx.stroke();
+        ctx.fillStyle = 'rgb(' + V.echo + ')'; ctx.globalAlpha = 0.7;
+        for (let t = 1; t < 12; t++) { const p = ep(t); ctx.beginPath(); ctx.arc(p[0], p[1], 1.5 * p[2], 0, TWO_PI); ctx.fill(); }
+      }
+      if (L.echoGap) {
+        const e0 = ep(0), e12 = ep(12);
+        ctx.strokeStyle = 'rgb(' + V.gold + ')'; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.moveTo(e0[0], e0[1]); ctx.lineTo(e12[0], e12[1]); ctx.stroke();
+        ctx.beginPath(); ctx.arc(e12[0], e12[1], 3 * e12[2], 0, TWO_PI); ctx.stroke();
+        ctx.fillStyle = 'rgb(' + V.gold + ')'; ctx.beginPath(); ctx.arc(e0[0], e0[1], 2.5 * e0[2], 0, TWO_PI); ctx.fill();
+      }
+    }
+    if (L.arms) {
+      const pts = F.P.map((r, k) => ({ k, p: corePt(cx, cy, R, r), a: Math.min(1, cabs(psi[k])) }));
+      FANO_LINES.forEach(([a, b, c]) => {
+        const A = pts[a], Bp = pts[b], Cp = pts[c], g = Math.cbrt(A.a * Bp.a * Cp.a);
+        ctx.globalAlpha = Math.min(0.22, 0.02 + 0.3 * g); ctx.strokeStyle = 'rgb(' + V.line + ')'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(A.p[0], A.p[1]); ctx.lineTo(Bp.p[0], Bp.p[1]); ctx.lineTo(Cp.p[0], Cp.p[1]); ctx.closePath(); ctx.stroke();
+      });
+      for (const q of pts) {
+        ctx.globalAlpha = 0.2 + 0.6 * q.a; ctx.fillStyle = 'rgb(' + ((q.k === 0 || q.k === 1 || q.k === 5) ? V.ptA : V.ptB) + ')';
+        ctx.beginPath(); ctx.arc(q.p[0], q.p[1], (1.5 + 4 * q.a) * q.p[2], 0, TWO_PI); ctx.fill();
+      }
+    }
+    if (L.bloch) {
+      const o = corePt(cx, cy, R, [0, 0, 0]), ub = corePt(cx, cy, R, [Math.min(1, F.nu), 0, 0]);
+      ctx.globalAlpha = 0.55; ctx.strokeStyle = 'rgb(' + ax + ')'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(ub[0], ub[1]); ctx.stroke();
+      if (B) {
+        ctx.lineWidth = 1; ctx.strokeStyle = 'rgb(' + V.gold + ')'; ctx.globalAlpha = 0.5;
+        for (const r of [B.r1, B.r2]) {
+          const e = corePt(cx, cy, R * 0.8, [r[2], r[0], r[1]]), o2 = corePt(cx, cy, R * 0.8, [0, 0, 0]);
+          ctx.beginPath(); ctx.moveTo(o2[0], o2[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const worldT = () => ctx.setTransform(DPR * UNIT * VIEW.k, 0, 0, DPR * UNIT * VIEW.k, DPR * (W / 2 + VIEW.x), DPR * (H / 2 + VIEW.y));
+  const screenT = () => ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  function drawLayers() {
+    const L = SET.layers;
+    worldT();
+    if (L.rings) { comp(true); drawRings(); }
+    comp(false);
+    if (L.ring || L.arms || L.bloch || L.dial || L.echo || L.echoGap) drawCore();
+    if (L.binding) { comp(true); drawBinding(); }
+    comp(false);
+    if (L.chords) drawChords();
+    if (L.yrings) { comp(true); drawYRings(); }
+    if (L.chain) { comp(true); drawChain(); }
+    if (L.webs) { comp(true); drawWebs(); }
+    comp(false);
+    ctx.globalAlpha = 1;
+    screenT();
+  }
+  function draw() {
+    screenT(); comp(false);
+    ctx.fillStyle = 'rgba(0,0,0,' + V.fade + ')';
+    ctx.fillRect(0, 0, W, H);
+    drawLayers();
+  }
+  function redrawView() {
+    screenT(); comp(false);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    drawLayers();
+  }
+
+  const zoomAt = (mx, my, k1) => {
+    const k0 = VIEW.k, cx = W / 2, cy = H / 2, kk = clamp(k1, 0.4, 6);
+    const px = (mx - cx - VIEW.x) / (UNIT * k0), py = (my - cy - VIEW.y) / (UNIT * k0);
+    VIEW.k = kk; VIEW.x = mx - cx - UNIT * kk * px; VIEW.y = my - cy - UNIT * kk * py;
+    viewDirty = true;
+  };
+
+  const setStatus = m => { $('status').textContent = m; };
+  const download = (name, obj) => {
+    const b = new Blob([JSON.stringify(obj)], { type: 'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const slug = () => orgName.trim().replace(/[^A-Za-z0-9 _-]/g, '').replace(/ +/g, '-').slice(0, 40);
+  const fname = kind => kind + (slug() ? '-' + slug() : '') + '-' + stamp() + '.json';
+  const snapshotReadout = () => ({ kind: 'readout', version: '10.1', name: orgName, flavorId: V.id, layers: Object.assign({}, SET.layers), audio: Object.assign({}, SET.audio), vis: Object.assign({}, SET.vis) });
+
+  function applyVis() { canvas.style.filter = SET.vis.bright === 1 ? '' : 'brightness(' + SET.vis.bright + ')'; }
+
+  function refreshAll() { extract(); updateCore(); updateField(); readProbes(); readYProbes(); viewDirty = true; }
+
+  function restoreReadout(j) {
+    if (!j) return false;
+    let idx = FLAVORS.findIndex(f => f.id === j.flavorId);
+    if (idx < 0 && Number.isInteger(j.flavor)) idx = [0, 3, 2][j.flavor] === undefined ? -1 : [0, 3, 2][j.flavor];
+    if (idx < 0) return false;
+    if (j.layers) LAYERS.forEach(([id]) => { if (typeof j.layers[id] === 'boolean') SET.layers[id] = j.layers[id]; });
+    if (j.audio) Object.keys(AUDIO_BASE).forEach(id => {
+      if (typeof AUDIO_BASE[id] === 'boolean') { if (typeof j.audio[id] === 'boolean') SET.audio[id] = j.audio[id]; }
+      else if (Number.isFinite(j.audio[id])) SET.audio[id] = j.audio[id];
+    });
+    if (j.vis && Number.isFinite(j.vis.bright)) SET.vis.bright = j.vis.bright;
+    if (j.vis && typeof j.vis.hd === 'boolean') { SET.vis.hd = j.vis.hd; hdOn = j.vis.hd; fit(true); }
+    if (typeof j.name === 'string' && j.name) orgName = j.name.slice(0, 40);
+    applyVis();
+    setFlavor(idx);
+    return true;
+  }
+
+  function loadJson(j) {
+    if (j && j.kind === 'session') {
+      const a = restoreOrganism(j.organism), b = restoreReadout(j.readout);
+      if (a) refreshAll();
+      return a && b ? 'Loaded organism and readout.' : 'Session file was incomplete.';
+    }
+    if (j && j.kind === 'organism') {
+      if (!restoreOrganism(j)) return 'Organism file was invalid.';
+      refreshAll();
+      return 'Organism loaded (readout unchanged).';
+    }
+    if (j && j.kind === 'readout') return restoreReadout(j) ? 'Readout loaded (organism unchanged).' : 'Readout file was invalid.';
+    return 'Unrecognised file.';
+  }
+
+  const UIOPEN = { visual: true, sound: true, session: true };
+  function buildPanel() {
+    let h = '<div class="sec">Flavor</div><div class="row">';
+    FLAVORS.forEach((f, i) => { h += '<button class="fl' + (i === SET.flavor ? ' on' : '') + '" data-f="' + i + '">' + f.name + '</button>'; });
+    h += '</div>';
+    let v = '';
+    LAYERS.forEach(([id, label]) => { v += '<label><input type="checkbox" data-l="' + id + '"' + (SET.layers[id] ? ' checked' : '') + '>' + label + '</label>'; });
+    v += '<div class="sl"><div><span>Brightness</span><span id="vv_bright">' + SET.vis.bright.toFixed(2) + '</span></div><input type="range" data-v="bright" min="0.2" max="2" step="0.05" value="' + SET.vis.bright + '"></div>';
+    v += '<label><input type="checkbox" data-hd="1"' + (hdOn ? ' checked' : '') + '>HD rendering (device pixels)</label>';
+    v += '<div class="row"><button id="resetView">Reset pan and zoom</button></div>';
+    let s = '<label><input type="checkbox" data-a="on"' + (SET.audio.on ? ' checked' : '') + '>Sound on</label>';
+    s += '<label><input type="checkbox" data-a="bowlFade"' + (SET.audio.bowlFade ? ' checked' : '') + '>Singing-bowl fade</label>';
+    SLIDERS.forEach(([id, label, mn, mx, st]) => {
+      s += '<div class="sl"><div><span>' + label + '</span><span id="v_' + id + '">' + SET.audio[id].toFixed(2) + '</span></div><input type="range" data-s="' + id + '" min="' + mn + '" max="' + mx + '" step="' + st + '" value="' + SET.audio[id] + '"></div>';
+    });
+    let q = '<input type="text" id="orgName" maxlength="40" placeholder="Organism name" value="' + orgName.replace(/"/g, '&quot;') + '">' +
+      '<div class="row"><button id="saveOrg">Save organism</button><button id="saveRead">Save readout</button><button id="saveBoth">Save both</button>' +
+      '<button id="loadBtn">Load file</button><button id="qSave">Quick save</button><button id="qLoad">Quick load</button><button id="newOrg">New organism</button>' +
+      '<button id="resetToggles">Reset toggles and sliders</button></div>';
+    const sect = (id, title, body) => '<details data-d="' + id + '"' + (UIOPEN[id] ? ' open' : '') + '><summary>' + title + '</summary>' + body + '</details>';
+    $('panelBody').innerHTML = h + sect('visual', 'Visual', v) + sect('sound', 'Sound', s) + sect('session', 'Session', q);
+    const pb = $('panelBody');
+    pb.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { UIOPEN[d.dataset.d] = d.open; }));
+    pb.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { setFlavor(+b.dataset.f); buildPanel(); }));
+    pb.querySelectorAll('[data-l]').forEach(i => i.addEventListener('change', () => { SET.layers[i.dataset.l] = i.checked; viewDirty = true; }));
+    pb.querySelectorAll('[data-a]').forEach(i => i.addEventListener('change', () => { SET.audio[i.dataset.a] = i.checked; }));
+    pb.querySelectorAll('[data-s]').forEach(i => i.addEventListener('input', () => {
+      SET.audio[i.dataset.s] = parseFloat(i.value); $('v_' + i.dataset.s).textContent = SET.audio[i.dataset.s].toFixed(2);
+    }));
+    pb.querySelectorAll('[data-v]').forEach(i => i.addEventListener('input', () => {
+      SET.vis[i.dataset.v] = parseFloat(i.value); $('vv_' + i.dataset.v).textContent = SET.vis[i.dataset.v].toFixed(2); applyVis();
+    }));
+    pb.querySelectorAll('[data-hd]').forEach(i => i.addEventListener('change', () => { hdOn = i.checked; SET.vis.hd = hdOn; fit(true); }));
+    $('resetView').addEventListener('click', () => { VIEW.k = 1; VIEW.x = 0; VIEW.y = 0; viewDirty = true; });
+    $('orgName').addEventListener('input', e => { orgName = e.target.value.slice(0, 40); });
+    $('saveOrg').addEventListener('click', () => { download(fname('organism'), snapshotOrganism()); setStatus('Organism saved.'); });
+    $('saveRead').addEventListener('click', () => { download(fname('readout'), snapshotReadout()); setStatus('Readout saved.'); });
+    $('saveBoth').addEventListener('click', () => { download(fname('session'), { kind: 'session', name: orgName, organism: snapshotOrganism(), readout: snapshotReadout() }); setStatus('Session saved.'); });
+    $('loadBtn').addEventListener('click', () => $('fileIn').click());
+    $('qSave').addEventListener('click', () => {
+      try { localStorage.setItem('recog-quick', JSON.stringify({ kind: 'session', organism: snapshotOrganism(), readout: snapshotReadout() })); setStatus('Quick saved.'); }
+      catch (e) { setStatus('Browser storage unavailable here; use Save to file.'); }
+    });
+    $('qLoad').addEventListener('click', () => {
+      try {
+        const s2 = localStorage.getItem('recog-quick');
+        if (!s2) { setStatus('No quick save found.'); return; }
+        setStatus(loadJson(JSON.parse(s2))); buildPanel();
+      } catch (e) { setStatus('Browser storage unavailable here; use Load file.'); }
+    });
+    $('newOrg').addEventListener('click', () => { newOrganism(); refreshAll(); setStatus('New organism.'); });
+    $('resetToggles').addEventListener('click', () => {
+      SET.layers = Object.assign({}, LAYER_DEFAULT); SET.audio = Object.assign({}, AUDIO_BASE); SET.vis = { bright: 1, hd: true }; hdOn = true; fit(true); applyVis(); viewDirty = true; buildPanel(); setStatus('Toggles and sliders reset.');
+    });
+  }
+
+  $('fileIn').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try { setStatus(loadJson(JSON.parse(r.result))); buildPanel(); }
+      catch (err) { setStatus('Could not read that file.'); }
+      e.target.value = '';
+    };
+    r.readAsText(f);
+  });
+
+  const panel = $('panel'), btn = $('menuBtn');
+  ['touchstart', 'touchmove', 'mousemove', 'pointermove', 'mousedown'].forEach(ev => {
+    panel.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+    btn.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  });
+  function toggleMenu() {
+    menuOpen = !menuOpen;
+    gest = null;
+    panel.classList.toggle('open', menuOpen);
+    btn.classList.toggle('open', menuOpen);
+    if (menuOpen) { bowl = Math.max(bowl, BOWL_K); buildPanel(); }
+    else { pmx = mouse.x; pmy = mouse.y; }
+  }
+  btn.addEventListener('click', toggleMenu);
+  addEventListener('keydown', e => {
+    if ((e.key === 'm' || e.key === 'M') && !(e.target && e.target.tagName === 'INPUT')) toggleMenu();
+  });
+
+  const syncPointer = (x, y) => { mouse.x = x; mouse.y = y; pmx = x; pmy = y; };
+  function setMouse(e) {
+    const s = e.touches ? e.touches[0] : e;
+    if (!s) return;
+    mouse.x = s.clientX; mouse.y = s.clientY;
+  }
+  document.addEventListener('mousemove', e => {
+    if (menuOpen) return;
+    if (gest && gest.type === 'mouse') {
+      VIEW.x += e.clientX - gest.lx; VIEW.y += e.clientY - gest.ly; gest.lx = e.clientX; gest.ly = e.clientY; viewDirty = true;
+      return;
+    }
+    setMouse(e);
+  });
+  document.addEventListener('mousedown', e => {
+    if (menuOpen || e.button !== 0) return;
+    gest = { type: 'mouse', lx: e.clientX, ly: e.clientY };
+  });
+  addEventListener('mouseup', e => {
+    if (gest && gest.type === 'mouse') { gest = null; syncPointer(e.clientX, e.clientY); }
+  });
+  document.addEventListener('wheel', e => {
+    if (menuOpen) return;
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, VIEW.k * Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+  document.addEventListener('touchstart', e => {
+    if (menuOpen) return;
+    if (e.touches.length >= 2) {
+      const a = e.touches[0], b = e.touches[1];
+      gest = { type: 'touch', k0: VIEW.k, x0: VIEW.x, y0: VIEW.y, mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1 };
+      return;
+    }
+    setMouse(e); pmx = mouse.x; pmy = mouse.y;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (menuOpen) return;
+    if (gest && gest.type === 'touch') {
+      if (e.touches.length < 2) return;
+      const a = e.touches[0], b = e.touches[1], mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+      const kk = clamp(gest.k0 * d / gest.d0, 0.4, 6), cx = W / 2, cy = H / 2;
+      const px = (gest.mx - cx - gest.x0) / (UNIT * gest.k0), py = (gest.my - cy - gest.y0) / (UNIT * gest.k0);
+      VIEW.k = kk; VIEW.x = mx - cx - UNIT * kk * px; VIEW.y = my - cy - UNIT * kk * py;
+      viewDirty = true;
+      return;
+    }
+    setMouse(e);
+  }, { passive: true });
+  const touchEnd = e => {
+    if (gest && gest.type === 'touch' && e.touches.length < 2) {
+      gest = null;
+      if (e.touches.length === 1) syncPointer(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  };
+  document.addEventListener('touchend', touchEnd, { passive: true });
+  document.addEventListener('touchcancel', touchEnd, { passive: true });
+
+  function placeCursor() {
+    const on = SET.layers.cursor && !menuOpen && !gest;
+    cursorEl.style.display = on ? 'block' : 'none';
+    if (on) cursorEl.style.transform = 'translate3d(' + (mouse.x - 13) + 'px,' + (mouse.y - 13) + 'px,0)';
+  }
+
+  setFlavor(0);
+  refreshAll();
+
+  let last = performance.now(), acc = 0;
+  function animate(now) {
+    const dt = (now - last) / 1000;
+    acc = Math.min(acc + dt, 0.5);
+    last = now;
+    while (acc >= 1 / TICK_HZ) {
+      acc -= 1 / TICK_HZ;
+      const dx = (mouse.x - W / 2) / UNIT, dy = (mouse.y - H / 2) / UNIT, f = cursorFeatures(dx, dy, SCALE);
+      if (prevCph !== null) omegaS += wrapA(wrapA(f[0] - prevCph) - omegaS) * 0.35;
+      prevCph = f[0];
+      const g = gest || menuOpen;
+      const vx = g ? 0 : (mouse.x - pmx) / UNIT, vy = g ? 0 : (mouse.y - pmy) / UNIT;
+      pmx = mouse.x; pmy = mouse.y;
+      engineTick(vx, vy, f[0], f[1], SCALE * 1.25);
+      PhiS += (Phi - PhiS) * 0.1;
+      updateField();
+      updateCore();
+      readProbes();
+      readYProbes();
+      voiceTick();
+      draw();
+      viewDirty = false;
+    }
+    if (viewDirty) { redrawView(); viewDirty = false; }
+    placeCursor();
+    requestAnimationFrame(animate);
+  }
+  setTimeout(() => {
+    last = performance.now();
+    pmx = mouse.x; pmy = mouse.y;
+    requestAnimationFrame(animate);
+  }, 500);
+}
+
+</script>
+</body>
+</html>
