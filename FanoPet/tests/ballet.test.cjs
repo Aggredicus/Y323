@@ -34,3 +34,33 @@ test("music alters sustained trajectories without requiring movement from silenc
  for(let i=0;i<1200;i++){B.advance(a,1/60,{...signal,phase:i*.16},opts);B.advance(b,1/60,silence,opts)}
  assert.ok(B.metrics(a).speed>.2&&B.metrics(b).speed>.2);assert.ok(a.agents.some((p,i)=>B.dist(p.p,b.agents[i].p)>.2));
 });
+
+test("7D routes use hidden coordinates to bypass the central avoidance zone",()=>{
+ const start=[-.95,0,0,0,0,0,0],end=[.95,0,0,0,0,0,0],route=B.planRoute(start,end);
+ assert.ok(B.clearance(start,end)<.01);assert.ok(route.detour);assert.ok(route.waypoints.length===2);
+ assert.ok(Math.abs(route.waypoints[0][3])>.5);assert.ok(B.clearance(start,route.waypoints[0])>=.56-1e-9);assert.ok(B.clearance(route.waypoints[0],end)>=.56-1e-9);
+ assert.deepEqual(route.waypoints[1],end);
+ const stations=B.resources();assert.equal(stations.length,20);assert.deepEqual(stations[0].p.slice(0,3),stations[10].p.slice(0,3));assert.ok(B.dist(stations[0].p,stations[10].p)>.5);
+});
+test("competing needs select full-dimensional resources, not just visible proximity",()=>{
+ const w=B.create(1),p=w.agents[0];p.needs=[.05,.95,.95,.95,.95];p.p=[.5,0,0,-.8,0,0,0];
+ const a={id:11,kind:0,p:[.5,0,0,.8,0,0,0],stock:1},b={id:12,kind:0,p:[.7,0,0,-.8,0,0,0],stock:1};
+ assert.equal(B.chooseGoal(p,[p],[a,b]).site,12);
+ p.needs=[.95,.05,.95,.95,.95];assert.equal(B.chooseGoal(p,[p],[{...b,kind:1}]).kind,1);
+});
+test("hidden passage traversal reaches the water destination through actual integration",()=>{
+ const w=B.create(1),p=w.agents[0];p.p=[-.95,0,0,0,0,0,0];p.v=[0,0,0,.42,0,0,0];p.needs=[.05,.95,.95,.95,.95];w.resources[0].p=[.95,0,0,0,0,0,0];
+ const plan=B.planRoute(p.p,w.resources[0].p);p.goal={kind:0,site:0,peer:null,score:1};p.route=plan.waypoints;p.detour=true;p.detours=1;p.goalUntil=15;p.planAt=10;
+ const silence={bands:Array(7).fill(0),energy:0,regularity:0,tempo:90,phase:0};let maxD4=0;
+ for(let i=0;i<600;i++){B.advance(w,1/60,silence,{...opts,cruise:.55,explore:1,motivation:true});maxD4=Math.max(maxD4,Math.abs(w.agents[0].p[3]))}
+ assert.ok(maxD4>.45);assert.ok(w.agents[0].served[0]>.3);assert.ok(w.resources[0].received>.3);
+});
+test("resource ecology supports all five needs over sustained runs, with bounded renewable stock",()=>{
+ const silence={bands:Array(7).fill(0),energy:0,regularity:0,tempo:90,phase:0};
+ for(const seed of [323,42,912]){const w=B.create(36,seed);for(let i=0;i<3600;i++){B.advance(w,1/60,silence,{...opts,align:1.1,cohesion:.85,separation:1.1,cruise:.55,explore:1,motivation:true});if(i>1200&&i%60===0){const m=B.metrics(w);assert.ok(m.speed>.18&&m.spread>.5)}}
+ const m=B.metrics(w);assert.ok(m.served.every(v=>v>0));assert.ok(m.needs.every(v=>v>.15&&v<=1));assert.ok(w.resources.every(s=>s.stock>=0&&s.stock<=s.capacity));assert.ok(m.motion.every(v=>v>.03));}
+});
+test("social satisfaction requires actual nearby inhabitants",()=>{
+ const w=B.create(1);w.agents[0].needs=[.99,.99,.99,.99,.05];const silence={bands:Array(7).fill(0),energy:0,regularity:0,tempo:90,phase:0};for(let i=0;i<180;i++)B.advance(w,1/60,silence,{...opts,motivation:true});assert.equal(w.agents[0].served[4],0);
+ const pair=B.create(2);pair.agents[1].p=pair.agents[0].p.map((v,i)=>v+(i===6?.1:0));pair.agents.forEach(p=>p.needs[4]=.1);B.advance(pair,1/60,silence,{...opts,motivation:true});assert.ok(pair.agents.every(p=>p.served[4]>0));
+});
