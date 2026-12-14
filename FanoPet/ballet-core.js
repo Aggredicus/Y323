@@ -9,7 +9,7 @@ const Ballet = (function BalletCore(){
  function distance(a,b,topology="bounded"){return topology==="torus"?norm(delta(a,b,topology)):dist(a,b)}
  function imageNear(p,center,topology="bounded"){return topology==="torus"?delta(center,p,topology).map((v,i)=>center[i]+v):p}
  function setTopology(w,topology){if(!["bounded","torus"].includes(topology))throw Error("Invalid topology");if(w.topology===topology)return w;w.topology=topology;
- for(const p of w.agents){if(topology==="torus")p.p=p.p.map(wrap);p.goal=null;p.route=[];p.planAt=0;p.goalUntil=0;p.trail=[];p.navContext=null;p.gradient=Array(D).fill(0)}
+ for(const p of w.agents){if(topology==="torus")p.p=p.p.map(wrap);p.goal=null;p.route=[];p.planAt=0;p.goalUntil=0;p.trail=[];p.navContext=null;p.gradient=Array(D).fill(0);p.navCost=0;p.windings=Array(D).fill(0)}
  if(topology==="torus")for(const s of w.resources)s.p=s.p.map(wrap);return w}
  // Arithmetic cycles seed integer Fourier wave vectors, not electromagnetic effects.
  function modularConfig(o={}){
@@ -31,10 +31,17 @@ const Ballet = (function BalletCore(){
  if(topology==="bounded")sources.push({p:Array(D).fill(0),weight:.26});
  return {topology,waypoint:waypoint?waypoint.slice():null,sources,config}
  }
+ // Smooth squared chord distance on T^7 has no discontinuity at the cut
+ // locus. Routing separately uses the true shortest flat-torus distance.
+ function potentialDistance(a,b,topology){
+ const d=delta(a,b,topology);if(topology!=="torus")return {r2:dot(d,d),halfGradient:d};
+ const L=PERIOD/TAU,theta=d.map(v=>v/L);
+ return {r2:theta.reduce((s,v)=>s+4*L*L*Math.sin(v/2)**2,0),halfGradient:theta.map(v=>L*Math.sin(v))}
+ }
  function potential(p,ctx){
  const gradient=Array(D).fill(0);let value=0;
- if(ctx.waypoint){const d=delta(ctx.waypoint,p,ctx.topology);value+=.5*dot(d,d);for(let k=0;k<D;k++)gradient[k]+=d[k]}
- for(const s of ctx.sources){const d=delta(s.p,p,ctx.topology),r2=dot(d,d),u=s.weight*Math.exp(-r2/.5);value+=u;for(let k=0;k<D;k++)gradient[k]-=4*u*d[k]}
+ if(ctx.waypoint){const d=potentialDistance(ctx.waypoint,p,ctx.topology);value+=.5*d.r2;for(let k=0;k<D;k++)gradient[k]+=d.halfGradient[k]}
+ for(const s of ctx.sources){const d=potentialDistance(s.p,p,ctx.topology),u=s.weight*Math.exp(-d.r2/.5);value+=u;for(let k=0;k<D;k++)gradient[k]-=4*u*d.halfGradient[k]}
  const m=modularField(p,ctx.config);value+=m.value;for(let k=0;k<D;k++)gradient[k]+=m.gradient[k];return {value,gradient}
  }
  const RADIUS=.38,SAFE=.56;
@@ -155,12 +162,12 @@ const Ballet = (function BalletCore(){
   }else activity="Seek "+NEEDS[goal.kind].toLowerCase();
  }}
  if(threat>.08)activity="Evade hunters";
- const waypoint=route[0],offset=waypoint?delta(a.p,waypoint,topology):null,routeDir=offset?unit(offset):Array(D).fill(0),traits=navigationTraits(a),navContext=gradientEnabled?navigationContext({...a,needs},waypoint,agents,sites,topology,config):null,nav=navContext?potential(a.p,navContext):null,gradient=nav?nav.gradient.map(x=>-x):Array(D).fill(0),descent=unit(gradient),mix=clamp((opts.gradientStrength??.65)*traits.gain*(.5+a.navLearn),0,.85),goalDir=nav&&goal?unit(routeDir.map((x,k)=>x*(1-mix)+descent[k]*mix)):routeDir;
+ const waypoint=route[0],offset=waypoint?delta(a.p,waypoint,topology):null,routeDir=offset?unit(offset):Array(D).fill(0),traits=navigationTraits(a),navContext=gradientEnabled?navigationContext({...a,needs},waypoint,agents,sites,topology,config):null,nav=navContext?potential(a.p,navContext):null,gradient=nav?nav.gradient.map(x=>-x):Array(D).fill(0),descent=unit(gradient),mix=gradientEnabled?clamp((opts.gradientStrength??.65)*traits.gain*(.5+a.navLearn),0,.85):0,goalDir=nav&&goal?unit(routeDir.map((x,k)=>x*(1-mix)+descent[k]*mix)):routeDir;
  const alignment=unit(al),effort=[],desired=cruise*(.86+.22*dance+.09*a.group)*(evolution?(.8+.4*a.genes[2])/Math.sqrt(body):1),navSpeed=service?.06:Math.max(evolution?.35:.48,desired)*Math.min(1.65,Math.max(.35,offset?norm(offset)*2.3:1)),navWeight=goal?3.6:0;
  const v=a.v.map((x,k)=>{const tangent=Math.sin(ph*(1+Math.floor(k/2)*.12)+k*1.7),wall=periodic?0:Math.sign(a.p[k])*Math.max(0,Math.abs(a.p[k])-.83)**2*5;
  const attraction=target?opts.world*.09*delta(a.p,target,topology)[k]:0;
  const avoidance=!periodic&&motivated&&norm(a.p)<SAFE?a.p[k]/Math.max(.05,norm(a.p))*(SAFE-norm(a.p))*5:0,roam=goal?(service?.08:.30):1;
- const f=(count?opts.align*(alignment[k]-heading[k])*.35:0)*roam+opts.cohesion*co[k]/Math.max(1,count)*.34*roam+opts.separation*sep[k]*(service?.38:1.9)+explore*(personal[k]*.36+turn[k]*.28)*roam*(gradientEnabled?.7+traits.explore:1)-wall+attraction*roam+opts.drive*dance*(tangent*.28+ambient[k]*.55)*roam+heading[k]*(desired-speed)*2.6*(goal?.10:1)+navWeight*(goalDir[k]*navSpeed-x)*(threat>.08?.35:1)+avoidance+escape[k]*2.3+(nav&&!goal?descent[k]*mix*.45:0);
+ const f=(count?opts.align*(alignment[k]-heading[k])*.35:0)*roam+opts.cohesion*co[k]/Math.max(1,count)*.34*roam+opts.separation*sep[k]*(service?.38:1.9)+explore*(personal[k]*.36+turn[k]*.28)*roam*(gradientEnabled?1+mix*(traits.explore-.3):1)-wall+attraction*roam+opts.drive*dance*(tangent*.28+ambient[k]*.55)*roam+heading[k]*(desired-speed)*2.6*(goal?.10:1)+navWeight*(goalDir[k]*navSpeed-x)*(threat>.08?.35:1)+avoidance+escape[k]*2.3+(nav&&!goal?descent[k]*mix*.45:0);
  effort[k]=f;return x+dt*(f+ambient[k])});
  // Propulsion is a modeled energy source; it remains active without music.
  let length=norm(v);if(length<.035){for(let k=0;k<D;k++)v[k]=personal[k]*.12;length=norm(v)}
