@@ -1,6 +1,6 @@
 # Y323 — FanoPet & EigenWorld
 
-**[Explore the live demo](https://aggredicus.github.io/Y323/FanoPet/flocking.html)**
+**[Explore the live demo](https://aggredicus.github.io/Y323/)**
 
 I'm curious to see what kinds of emergent behavior we can discover by giving artificial organisms a geometric internal state, an environment to live in, and the ability to learn from experience.
 
