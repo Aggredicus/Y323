@@ -18,7 +18,7 @@ const Ballet = (function BalletCore(){
  }
  function chooseGoal(a,agents,sites){
    let best=null;
-   for(let k=0;k<5;k++){const deficit=1-a.needs[k];if(deficit<.22)continue;
+   for(let k=0;k<5;k++){const deficit=(1-a.needs[k])*(k===4&&a.genes?(.8+.4*a.genes[6]):1);if(deficit<.22)continue;
     if(k===4){for(const peer of agents){if(peer.id===a.id)continue;const d=dist(a.p,peer.p);if(d>.85)continue;const score=deficit*deficit*(.8+.2*(1-peer.needs[4]))/(.65+d*.65);if(!best||score>best.score)best={kind:k,peer:peer.id,site:null,score}}}
     for(const site of sites){if(site.kind!==k||site.stock<.07)continue;const d=dist(a.p,site.p),score=deficit*deficit*(.65+.35*Math.min(1,site.stock))/(.65+d*.45);if(!best||score>best.score)best={kind:k,site:site.id,peer:null,score}}
    }return best;
@@ -33,7 +33,7 @@ const Ballet = (function BalletCore(){
  function preferredMate(a,agents){if(!eligible(a))return null;let best=null,score=-1;for(const b of agents){if(b.id===a.id||!eligible(b)||!unrelated(a,b)||dist(a.p,b.p)>1.5)continue;const q=mateScore(a,b);if(q>score){best=b;score=q}}return best}
  function event(w,type,text){w.events.push({time:Math.round(w.time*10)/10,type,text});if(w.events.length>50)w.events.shift()}
  function addSite(w,kind,p,stock,source){
- if(w.resources.length>=MAX_SITES){const i=w.resources.findIndex(s=>s.source==="corpse"&&s.stock<.12);if(i>=0)w.resources.splice(i,1);else return null}
+ if(w.resources.length>=MAX_SITES){let i=w.resources.findIndex(s=>s.source==="corpse"&&s.stock<.12);if(i<0&&source==="corpse")i=w.resources.findIndex(s=>s.source==="corpse");if(i>=0)w.resources.splice(i,1);else return null}
  const site={id:w.nextSite++,kind,p:p.slice(),stock,capacity:Math.max(stock,source==="farm"?1.8:stock),received:0,source,age:0};w.resources.push(site);return site}
  function learnAction(p,k,reward){p.policy[k]=clamp(p.policy[k]+.22*(reward-p.policy[k]),0,1)}
  function specialGoal(a,agents,sites,opts){
@@ -91,11 +91,11 @@ const Ballet = (function BalletCore(){
  const agents=w.agents,band=audio.bands.indexOf(Math.max(...audio.bands)),rhythm=clamp(audio.regularity,0,1),energy=clamp(audio.energy,0,1),radius=opts.radius||1.2;
  const cruise=clamp(opts.cruise??.55,.12,1.25),explore=clamp(opts.explore??1,0,3),anchors=w.anchors.map(p=>displace(p,audio,opts.waves??1));
  const sites=w.resources,motivated=opts.motivation===true,evolution=opts.evolution===true;for(const site of sites){site.age=(site.age||0)+dt;if(site.source==="corpse")site.stock=Math.max(0,site.stock-dt*.009);else site.stock=Math.min(site.capacity,site.stock+dt*(site.source==="farm"?.035:.32))}
- const next=agents.map(a=>{let count=0,socialNear=0,al=Array(D).fill(0),co=al.slice(),sep=al.slice(),phase=0,localOrder=0;const speed=Math.max(.0001,norm(a.v)),heading=unit(a.v);
- for(const b of agents){if(a===b)continue;const d=dist(a.p,b.p);if(d<.56)socialNear++;if(d>radius)continue;const bh=unit(b.v);count++;phase+=Math.sin(b.phase-a.phase);localOrder+=dot(heading,bh);
+ const next=agents.map(a=>{let count=0,socialNear=0,al=Array(D).fill(0),co=al.slice(),sep=al.slice(),escape=al.slice(),threat=0,phase=0,localOrder=0;const speed=Math.max(.0001,norm(a.v)),heading=unit(a.v);
+ for(const b of agents){if(a===b)continue;const d=dist(a.p,b.p);if(d<.56)socialNear++;if(evolution&&opts.hunting!==false&&b.goal?.type==="hunt"&&b.goal.peer===a.id&&d<1.05){threat+=1-d/1.05;for(let k=0;k<D;k++)escape[k]+=(a.p[k]-b.p[k])*(1-d/1.05)/Math.max(.05,d)}if(d>radius)continue;const bh=unit(b.v);count++;phase+=Math.sin(b.phase-a.phase);localOrder+=dot(heading,bh);
  const delta=a.p.map((x,k)=>b.p[k]-x),away=d>1e-8?delta.map(x=>-x/d):Array.from({length:D},(_,k)=>k===(a.id+b.id)%D?(a.id<b.id?-1:1):0);
  for(let k=0;k<D;k++){al[k]+=bh[k];if(d>.66)co[k]+=delta[k]*(d-.66)/Math.max(d,.001);if(d<.72)sep[k]+=away[k]*(.72-d)/.72}}
- const ambient=field(a.p,audio).flow.map(x=>x*(opts.waves??1)*1.8),affinity=a.affinity.slice(),visits=a.visits.slice(),dance=energy*rhythm*(opts.learn?(.12+.88*affinity[band]):.34);
+ const ambient=field(a.p,audio).flow.map(x=>x*(opts.waves??1)*1.8),affinity=a.affinity.slice(),visits=a.visits.slice(),dance=energy*rhythm*(opts.learn?(.12+.88*affinity[band]):.34)*(evolution?(.55+.65*a.genes[1]):1);
  const ph=a.phase+dt*(audio.tempo/60*Math.PI*2*a.rate+opts.align*.8*phase/Math.max(1,count)+dance*2.4*Math.sin(audio.phase-a.phase));
  // Smooth individual exploration, a rotating seven-dimensional heading field.
  // No central target or shared prescribed choreography.
@@ -105,7 +105,7 @@ const Ballet = (function BalletCore(){
  const body=evolution?size(a):1,needs=a.needs.map((x,i)=>motivated?clamp(x-dt*[.009,.013,.008,.006,.010][i]*(.85+.3*speed+.1*a.group)*(evolution?(.75+.35*body)* (1.15-.3*a.genes[5]):1),0,1):x),served=a.served.slice();
  let goal=motivated?a.goal:null,route=motivated?a.route.slice():[],planAt=a.planAt,goalUntil=a.goalUntil,detour=a.detour,detours=a.detours,contacts=a.contacts,activity="Explore",destination=null,service=false;
  const lookup=()=>goal&&(goal.type==="plant"?a:goal.peer!==null?agents.find(p=>p.id===goal.peer):sites.find(p=>p.id===goal.site));
- let obj=lookup();if(goal&&(!obj||(!goal.type&&needs[goal.kind]>.82)||(!goal.type&&goal.peer===null&&obj.stock<.025)||w.time>goalUntil||(!evolution&&goal.type)||(goal.type==="court"&&(!eligible(a)||!eligible(obj)))||(goal.type==="hunt"&&(needs[1]>.72||obj.health<=0))||(goal.type==="cultivate"&&obj.stock>=obj.capacity*.85))){goal=null;route=[];planAt=0;detour=false}
+ let obj=lookup();if(goal&&(!obj||(!goal.type&&needs[goal.kind]>.82)||(!goal.type&&goal.peer===null&&obj.stock<.025)||w.time>goalUntil||(!evolution&&goal.type)||(opts.breeding===false&&goal.type==="court")||(opts.hunting===false&&goal.type==="hunt")||(opts.farming===false&&["plant","cultivate"].includes(goal.type))||(goal.type==="court"&&(!eligible(a)||!eligible(obj)))||(goal.type==="hunt"&&(needs[1]>.72||obj.health<=0))||(goal.type==="cultivate"&&obj.stock>=obj.capacity*.85))){if(evolution&&goal.type&&w.time>goalUntil)learnAction(a,goal.type==="hunt"?0:goal.type==="court"?2:1,0);goal=null;route=[];planAt=0;detour=false}
  if(motivated&&socialNear){const gain=Math.min(1-needs[4],dt*.12*socialNear);needs[4]+=gain;served[4]+=gain;contacts+=dt}
  if(motivated&&!goal&&w.time>=planAt){goal=(evolution?specialGoal({...a,needs},agents,sites,opts):null)||chooseGoal({...a,needs},agents,sites);obj=lookup();if(goal){const plan=planRoute(a.p,obj.p);route=plan.waypoints;detour=plan.detour;if(detour)detours++;planAt=w.time+.9;goalUntil=w.time+Math.max(4.5,plan.length/Math.max(.25,cruise)*2+2)}else planAt=w.time+.4}
  if(goal){obj=lookup();if(obj){destination=obj.p;
@@ -118,12 +118,13 @@ const Ballet = (function BalletCore(){
     needs[goal.kind]=clamp(needs[goal.kind]+gain,0,1);served[goal.kind]+=gain;activity=social?(socialNear?"Connect":"Wait for company"):goal.kind===3?"Rest":"Recharge "+NEEDS[goal.kind].toLowerCase();
   }else activity="Seek "+NEEDS[goal.kind].toLowerCase();
  }}
+ if(threat>.08)activity="Evade hunters";
  const waypoint=route[0],delta=waypoint?waypoint.map((x,k)=>x-a.p[k]):null,goalDir=delta?unit(delta):Array(D).fill(0);
  const alignment=unit(al),effort=[],desired=cruise*(.86+.22*dance+.09*a.group)*(evolution?(.8+.4*a.genes[2])/Math.sqrt(body):1),navSpeed=service?.06:Math.max(evolution?.35:.48,desired)*Math.min(1.65,Math.max(.35,delta?norm(delta)*2.3:1)),navWeight=goal?3.6:0;
  const v=a.v.map((x,k)=>{const tangent=Math.sin(ph*(1+Math.floor(k/2)*.12)+k*1.7),wall=Math.sign(a.p[k])*Math.max(0,Math.abs(a.p[k])-.83)**2*5;
  const attraction=target?opts.world*.09*(target[k]-a.p[k]):0;
  const avoidance=motivated&&norm(a.p)<SAFE?a.p[k]/Math.max(.05,norm(a.p))*(SAFE-norm(a.p))*5:0,roam=goal?(service?.08:.30):1;
- const f=(count?opts.align*(alignment[k]-heading[k])*.35:0)*roam+opts.cohesion*co[k]/Math.max(1,count)*.34*roam+opts.separation*sep[k]*(service?.38:1.9)+explore*(personal[k]*.36+turn[k]*.28)*roam-wall+attraction*roam+opts.drive*dance*(tangent*.28+ambient[k]*.55)*roam+heading[k]*(desired-speed)*2.6*(goal?.10:1)+navWeight*(goalDir[k]*navSpeed-x)+avoidance;
+ const f=(count?opts.align*(alignment[k]-heading[k])*.35:0)*roam+opts.cohesion*co[k]/Math.max(1,count)*.34*roam+opts.separation*sep[k]*(service?.38:1.9)+explore*(personal[k]*.36+turn[k]*.28)*roam-wall+attraction*roam+opts.drive*dance*(tangent*.28+ambient[k]*.55)*roam+heading[k]*(desired-speed)*2.6*(goal?.10:1)+navWeight*(goalDir[k]*navSpeed-x)*(threat>.08?.35:1)+avoidance+escape[k]*2.3;
  effort[k]=f;return x+dt*(f+ambient[k])});
  // Propulsion is a modeled energy source; it remains active without music.
  let length=norm(v);if(length<.035){for(let k=0;k<D;k++)v[k]=personal[k]*.12;length=norm(v)}
@@ -131,7 +132,7 @@ const Ballet = (function BalletCore(){
  const p=a.p.map((x,k)=>clamp(x+dt*v[k],-1.35,1.35));for(let k=0;k<D;k++)if(Math.abs(p[k])>=1.35&&Math.sign(v[k])===Math.sign(p[k]))v[k]*=-.65;
  const travel=dist(p,a.p),work=dt*dot(effort,effort),assist=dt*Math.max(0,dot(v,ambient)),efficiency=travel/(travel+.5*work+1e-9),reward=clamp((.65*efficiency+.35*assist/(assist+work+.001))*(.75+.25*clamp(localOrder/Math.max(1,count),0,1)),0,1);
  if(opts.learn&&energy>.035&&rhythm>.15){affinity[band]=clamp(affinity[band]+dt*.65*(reward-affinity[band]),0,1);visits[band]+=dt}
- const display=evolution?clamp(a.display+dt*.55*((.15+.85*a.genes[1])*(.22+.78*energy*rhythm*(.5+.5*Math.cos(audio.phase-ph)))*(.4+.6*efficiency)-a.display),0,1):a.display;
+ const display=evolution?clamp(a.display+dt*.55*((.15+.85*a.genes[1])*(.22+.78*energy*rhythm*(.5+.5*Math.cos(audio.phase-ph)))*(.35+.65*efficiency)*(.7+.3*clamp(localOrder/Math.max(1,count),0,1))-a.display),0,1):a.display;
  return {...a,p,v,wander,needs,served,goal,route,planAt,goalUntil,detour,detours,contacts,activity,display,phase:ph%(Math.PI*2),affinity,visits,dance,reward,efficiency,work:a.work+work,travel:a.travel+travel,trail:a.trail}});
  w.agents=next;w.time+=dt;ecology(w,dt,opts);return w
  }
