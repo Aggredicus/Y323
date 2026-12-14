@@ -34,6 +34,23 @@ const FlockFollow=(()=>{
   const blend=-Math.expm1(-4*Math.max(0,Math.min(dt,.15)));
   return previous.map((v,i)=>v+(hidden[i]*gain-v)*blend);
  }
+ // A sampled cuboidal 3D lattice in the seven-dimensional observer chart.
+ // Additional axis-aligned lines probe all four hidden dimensions.
+ function referenceGrid(){
+  const curves=[],ticks=[-1.8,-.9,0,.9,1.8],n=24;
+  function add(axis,base,radius,hidden=false){
+   const points=Array.from({length:n+1},(_,i)=>{const q=base.slice();q[axis]=radius*(2*i/n-1);return q});
+   curves.push({family:axis,hidden,points});
+  }
+  for(let axis=0;axis<3;axis++){
+   const others=[0,1,2].filter(i=>i!==axis);
+   for(const u of ticks)for(const v of ticks){const q=Array(7).fill(0);q[others[0]]=u;q[others[1]]=v;add(axis,q,2.7)}
+  }
+  for(let axis=3;axis<7;axis++)for(let k=0;k<3;k++)for(const sign of [-1,1]){
+   const q=Array(7).fill(0);q[k]=sign*.9;add(axis,q,1.8,true);
+  }
+  return curves;
+ }
  function project(p,center,basis,thickness,lens=null){
   const q=coordinates(p,center,basis),distance=Math.hypot(...q.slice(3));
   const mapped=lens?conformal(q,lens):{point:q,scale:1};
@@ -42,6 +59,6 @@ const FlockFollow=(()=>{
  function unproject(q,center,basis){return center.map((x,k)=>x+basis.reduce((sum,row,i)=>sum+row[k]*q[i],0))}
  function coverage(vector,basis){const n=norm(vector);return n<1e-10?0:clamp(norm(basis.slice(0,3).map(row=>dot(row,vector)))/n,0,1)}
  function pick(hits,x,y){let best=null,score=Infinity;for(const h of hits){const d=Math.hypot(x-h.x,y-h.y);if(d>h.radius)continue;const q=d/h.radius;if(q<score-1e-8||(Math.abs(q-score)<1e-8&&h.depth>(best?.depth??-Infinity))){best=h;score=q}}return best?.id??null}
- return {initial,advance,coordinates,project,unproject,coverage,pick,conformal,warpVector};
+ return {initial,advance,coordinates,project,unproject,coverage,pick,conformal,warpVector,referenceGrid};
 })();
 if(typeof module!=="undefined")module.exports=FlockFollow;
