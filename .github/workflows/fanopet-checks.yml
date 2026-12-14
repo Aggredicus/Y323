@@ -1,7 +1,7 @@
 name: FanoPet release checks
 on:
   push:
-    branches: [fanopet-ballet, main]
+    branches: [fanopet-active-flock, main]
     paths: ['FanoPet/**', 'EIGENWORLD/**', '.github/workflows/fanopet-checks.yml']
   pull_request:
     paths: ['FanoPet/**', 'EIGENWORLD/**', '.github/workflows/fanopet-checks.yml']
