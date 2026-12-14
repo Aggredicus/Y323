@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,ms=12000){const deadline=Date.now()+ms;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v}catch(e){last=e}await sleep(100)}throw Error("Timeout: "+label+(last?" ("+last.message+")":""))}
 let server,proc,socket;
 (async()=>{
- const root=path.resolve(__dirname,"../.."), allowed=new Set(["/index.html","/FanoPet/ballet.html","/FanoPet/flocking.html","/FanoPet/ballet-core.js","/FanoPet/ballet-gestures.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
+ const root=path.resolve(__dirname,"../.."), allowed=new Set(["/index.html","/FanoPet/ballet.html","/FanoPet/flocking.html","/FanoPet/ballet-core.js","/FanoPet/flock-follow.js","/FanoPet/ballet-gestures.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
  server=http.createServer((req,res)=>{let p;try{p=decodeURIComponent(new URL(req.url,"http://localhost").pathname)}catch{res.writeHead(400);res.end();return}if(p==="/"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html)}else if(allowed.has(p)){res.writeHead(200,{"Content-Type":p.endsWith(".js")?"text/javascript":p.endsWith(".html")?"text/html; charset=utf-8":"text/plain; charset=utf-8","Cache-Control":"no-store"});res.end(fs.readFileSync(path.join(root,p.slice(1))))}else{res.writeHead(404);res.end()}});await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const url="http://127.0.0.1:"+server.address().port+"/";
  proc=spawn(chrome,["--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--remote-debugging-port=0","--user-data-dir="+temp,"about:blank"],{stdio:"ignore"});
@@ -91,7 +91,24 @@ let server,proc,socket;
  check("motivation selects a full seven-coordinate route",await js("w.agents.some(p=>p.route.length&&p.route.every(q=>q.length===7))"));
  await click("passage");check("hidden passage demo plans a D4 route",await js("w.agents[0].goal.kind===0&&w.agents[0].detour&&w.agents[0].route[0][3]>.5&&document.getElementById('followPet').value==='1'"));
  await click("reset");
-
+ await click("pause");
+ await until(()=>js("hitTargets.length>0"),"rendered pet picking targets");
+ const point=await js("(()=>{const r=document.getElementById('scene').getBoundingClientRect(),h=hitTargets.find(p=>p.x>25&&p.x<r.width-25&&p.y>25&&p.y<r.height-25);return h?{x:r.left+h.x,y:r.top+h.y}:null})()");
+ assert.ok(point);
+ await cdp("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
+ await cdp("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...point,id:1}]});
+ await cdp("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+ await until(()=>js("follow!==null&&document.getElementById('view').value==='follow'"),"tap selects and follows pet");
+ check("selected pet stays centered in moving slice",await js("(()=>{const v=view(currentPet().p);return v.inside&&v.distance<1e-10&&v.xyz.every(x=>Math.abs(x)<1e-10)})()"));
+ await js("currentPet().p=[0,0,0,.8,-.9,.7,1];currentPet().v=[0,0,0,0,0,0,.5];document.getElementById('thick').value='.02'");
+ await until(()=>js("follow.center[6]===1 && view(currentPet().p).inside"),"tracked pet remains visible in hidden dimensions");
+ check("follow inspector shows adaptive frame",await js("!document.getElementById('followControls').hidden&&!document.getElementById('followHud').hidden"));
+ await click("stopFollow");check("stop following restores previous view",await js("follow===null&&document.getElementById('view').value==='projection'"));
+ await click("passage");check("hidden passage starts follow automatically",await js("follow?.id===1"));
+ await js("w.agents=w.agents.filter(p=>p.id!==follow.id)");
+ await until(()=>js("follow===null"),"dead tracked inhabitant releases follow");
+ await click("reset");await click("pause");
+ await cdp("Emulation.setTouchEmulationEnabled",{enabled:false});
 
  check("7D agents and animated canvas",await js("w.agents.length===42&&w.agents.every(p=>p.p.length===7)&&document.getElementById('scene').width>0"));
  await set("view","slice");await set("thick",".02");await sleep(250);check("slice view filters hidden coordinates",await js("document.getElementById('viewLabel').textContent.includes('slice')"));
