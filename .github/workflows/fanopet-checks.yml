@@ -1,17 +1,17 @@
 name: FanoPet release checks
 on:
   push:
-    branches: [fanopet-release-hardening, main]
-    paths: ['FanoPet/**', '.github/workflows/fanopet-checks.yml']
+    branches: [fanopet-living-atlas, main]
+    paths: ['FanoPet/**', 'EIGENWORLD/**', '.github/workflows/fanopet-checks.yml']
   pull_request:
-    paths: ['FanoPet/**', '.github/workflows/fanopet-checks.yml']
+    paths: ['FanoPet/**', 'EIGENWORLD/**', '.github/workflows/fanopet-checks.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - name: Fetch exact commit
         env:
