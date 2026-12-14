@@ -1,6 +1,6 @@
 # Y323 — FanoPet & EigenWorld
 
-**[Explore the live demo](https://aggredicus.github.io/Y323/FanoPet/ballet.html)**
+**[Explore the live demo](https://aggredicus.github.io/Y323/FanoPet/flocking.html)**
 
 I'm curious to see what kinds of emergent behavior we can discover by giving artificial organisms a geometric internal state, an environment to live in, and the ability to learn from experience.
 
@@ -8,10 +8,10 @@ Building on Dragonfly323's Y323 research, this project brings FanoPet and EigenW
 
 - Teach your FanoPet new associations and watch its memory develop.
 - Explore a living world with organisms that forage, learn, reproduce and share information.
-- Watch a seven-dimensional ballet through 3D cross-sections and Hopf-inspired geometry.
+- Explore 7D Flocking through 3D cross-sections, Hopf-inspired geometry and hidden-dimensional routes to resources.
 - Play music from ten genres, or introduce your own sounds, and explore how rhythmic waves influence collective movement.
 
-I'd love to see whether beautiful, coordinated behavior can emerge from simple mathematical rules as organisms learn to move more efficiently through their environment.
+I'd love to see whether beautiful, coordinated behavior can emerge from simple mathematical rules as organisms seek water, energy, air, shelter and social connection in their environment.
 
 This is an ongoing experiment, and I'd love to hear what other people discover and build with it.
 
