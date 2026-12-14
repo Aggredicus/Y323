@@ -90,6 +90,7 @@ let server,proc,socket;
  await until(()=>js("w.agents.some(p=>p.goal!==null)"),"resource-seeking goals");
  check("motivation selects a full seven-coordinate route",await js("w.agents.some(p=>p.route.length&&p.route.every(q=>q.length===7))"));
  await click("passage");check("hidden passage demo plans a D4 route",await js("w.agents[0].goal.kind===0&&w.agents[0].detour&&w.agents[0].route[0][3]>.5&&document.getElementById('followPet').value==='1'"));
+ check("ROYGBIV axis palette and legend are consistent",await js("axisNames.join(\",\")===\"Red,Orange,Yellow,Green,Blue,Indigo,Violet\" && axisColors.join(\",\")===\"#ff4545,#ff982e,#ffe34d,#42e66c,#409bff,#7662e8,#d279ff\" && document.getElementById(\"axisLegend\").children.length===7 && Array.from(document.getElementById(\"motion\").querySelectorAll(\".meter i\")).every((el,i)=>el.style.background===document.getElementById(\"axisLegend\").children[i].style.color)"));
  await click("warpFlight");await until(()=>js("follow?.id===1&&warpSegments>0&&warpShift>5"),"live cuboidal warp draws visible reference displacement");
  check("warp flight retains centered organism and exposes pixel displacement",await js("view(currentPet().p).xyz.every(x=>Math.abs(x)<1e-9)&&document.getElementById('warpStats').textContent.includes('px')"));
  await set("warpStrength","0");await until(()=>js("warpSegments>0&&warpShift<1e-8"),"zero lens overlays reference exactly");
