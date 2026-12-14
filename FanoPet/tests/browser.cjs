@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,ms=12000){const deadline=Date.now()+ms;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v}catch(e){last=e}await sleep(100)}throw Error("Timeout: "+label+(last?" ("+last.message+")":""))}
 let server,proc,socket;
 (async()=>{
- const root=path.resolve(__dirname,"../.."), allowed=new Set(["/index.html","/FanoPet/ballet.html","/FanoPet/flocking.html","/FanoPet/ballet-core.js","/FanoPet/flock-follow.js","/FanoPet/ballet-gestures.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
+ const root=path.resolve(__dirname,"../.."), allowed=new Set(["/index.html","/FanoPet/ballet.html","/FanoPet/flocking.html","/FanoPet/ballet-core.js","/FanoPet/flock-follow.js","/FanoPet/hopf-lattice.js","/FanoPet/ballet-gestures.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
  server=http.createServer((req,res)=>{let p;try{p=decodeURIComponent(new URL(req.url,"http://localhost").pathname)}catch{res.writeHead(400);res.end();return}if(p==="/"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html)}else if(allowed.has(p)){res.writeHead(200,{"Content-Type":p.endsWith(".js")?"text/javascript":p.endsWith(".html")?"text/html; charset=utf-8":"text/plain; charset=utf-8","Cache-Control":"no-store"});res.end(fs.readFileSync(path.join(root,p.slice(1))))}else{res.writeHead(404);res.end()}});await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const url="http://127.0.0.1:"+server.address().port+"/";
  proc=spawn(chrome,["--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--remote-debugging-port=0","--user-data-dir="+temp,"about:blank"],{stdio:"ignore"});
@@ -104,6 +104,11 @@ let server,proc,socket;
  await js("currentPet().p=[0,0,0,.8,-.9,.7,1];currentPet().v=[0,0,0,0,0,0,.5];document.getElementById('thick').value='.02'");
  await until(()=>js("follow.center[6]===1 && view(currentPet().p).inside"),"tracked pet remains visible in hidden dimensions");
  check("follow inspector shows adaptive frame",await js("!document.getElementById('followControls').hidden&&!document.getElementById('followHud').hidden"));
+ await until(()=>js("latticeSegments>0&&document.getElementById('frameMatrix').children.length===49&&!!document.getElementById('frameMatrix').firstChild.title"),"Hopf lattice and live reference matrix");
+ const baseline=await js("JSON.stringify(lattice)");await set("latticeMode","off");await until(()=>js("latticeSegments===0"),"lattice off");await set("latticeMode","hopf");await until(()=>js("latticeSegments>0"),"lattice on");check("world lattice stays anchored as observer rotates",await js("JSON.stringify(lattice)")===baseline);
+ await js("document.getElementById('latticeDensity').value='2';document.getElementById('latticeDensity').dispatchEvent(new Event('change'))");check("rich lattice changes mesh resolution",await js("lattice.length>36"));
+ await js("document.getElementById('latticeDensity').value='1';document.getElementById('latticeDensity').dispatchEvent(new Event('change'))");
+
  await click("stopFollow");check("stop following restores previous view",await js("follow===null&&document.getElementById('view').value==='projection'"));
  await click("passage");check("hidden passage starts follow automatically",await js("follow?.id===1"));
  await js("w.agents=w.agents.filter(p=>p.id!==follow.id)");

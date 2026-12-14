@@ -115,3 +115,19 @@ test("screen-space picking selects visible pet cores and resolves equal overlap 
  const hits=[{id:1,x:20,y:20,radius:15,depth:0},{id:2,x:20,y:20,radius:15,depth:1},{id:3,x:55,y:20,radius:15,depth:0}];
  assert.equal(Follow.pick(hits,20,20),2);assert.equal(Follow.pick(hits,55,20),3);assert.equal(Follow.pick(hits,100,100),null);
 });
+
+const Lattice=require("../hopf-lattice.js");
+test("Hopf lattice uses genuine quaternionic fibers and invertible stereographic coordinates",()=>{
+ const curves=Lattice.build(B,1);assert.ok(curves.length>=30&&curves.length<60);
+ for(const curve of curves){const z=curve.points.map(p=>Lattice.inverse(p));assert.ok(z.every(v=>Math.abs(B.norm(v)-1)<1e-12));assert.ok(curve.points.every(p=>p.length===7&&p.every(Number.isFinite)&&B.norm(p)<=2.65));
+ if(curve.kind==="fiber"){const base=B.hopf(z[0]);assert.ok(z.every(v=>B.dist(B.hopf(v),base)<1e-10))}
+ for(const v of z)assert.ok(B.dist(Lattice.inverse(Lattice.stereo(v)),v)<1e-10);}
+});
+test("fixed world lattice changes projection with moving frame without changing geometry",()=>{
+ const lattice=Lattice.build(B,1),p=lattice[0].points[0],q=lattice[0].points[1],origin=Array(7).fill(0);
+ const frame=Follow.initial([0,1,2],B.rotate,0),rotated=Follow.initial([0,1,2],B.rotate,1.2),center=[.1,.2,.3,.4,.5,.6,.7];
+ const old=Follow.project(p,origin,frame,.65),now=Follow.project(p,center,rotated,.65);
+ assert.ok(B.dist(old.xyz,now.xyz)>.01);
+ assert.ok(Math.abs(B.dist(Follow.coordinates(p,center,rotated),Follow.coordinates(q,center,rotated))-B.dist(p,q))<1e-12);
+ assert.deepEqual(lattice,Lattice.build(B,1));assert.ok(Lattice.build(B,2).length>lattice.length);
+});
