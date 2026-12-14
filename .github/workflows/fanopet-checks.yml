@@ -1,0 +1,33 @@
+name: FanoPet release checks
+on:
+  push:
+    branches: [fanopet-release-hardening, main]
+    paths: ['FanoPet/**', '.github/workflows/fanopet-checks.yml']
+  pull_request:
+    paths: ['FanoPet/**', '.github/workflows/fanopet-checks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact commit
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          git init
+          git remote add origin "https://github.com/$REPO.git"
+          git fetch --depth 1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Verify environment
+        run: |
+          node --version
+          node -e 'if (+process.versions.node.split(".")[0] < 22) process.exit(1)'
+          google-chrome --version
+      - name: Core and static regression tests
+        run: node --test FanoPet/tests/core.test.cjs
+      - name: Browser smoke test
+        run: node FanoPet/tests/browser.cjs
