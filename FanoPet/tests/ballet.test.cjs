@@ -64,3 +64,30 @@ test("social satisfaction requires actual nearby inhabitants",()=>{
  const w=B.create(1);w.agents[0].needs=[.99,.99,.99,.99,.05];const silence={bands:Array(7).fill(0),energy:0,regularity:0,tempo:90,phase:0};for(let i=0;i<180;i++)B.advance(w,1/60,silence,{...opts,motivation:true});assert.equal(w.agents[0].served[4],0);
  const pair=B.create(2);pair.agents[1].p=pair.agents[0].p.map((v,i)=>v+(i===6?.1:0));pair.agents.forEach(p=>p.needs[4]=.1);B.advance(pair,1/60,silence,{...opts,motivation:true});assert.ok(pair.agents.every(p=>p.served[4]>0));
 });
+
+test("competitive mate choice, mutual breeding and bounded parental inheritance",()=>{
+ const w=B.create(3),[a,b,c]=w.agents;for(const p of w.agents){p.needs=Array(5).fill(.95);p.age=30;p.cooldown=0;p.p=Array(7).fill(.1);p.health=1;p.genes=Array(7).fill(.5)}
+ b.display=.95;c.display=.05;assert.equal(B.preferredMate(a,w.agents).id,b.id);a.display=.85;
+ a.goal={type:"court",kind:4,peer:b.id,site:null};b.goal={type:"court",kind:4,peer:a.id,site:null};c.goal={type:"court",kind:4,peer:b.id,site:null};
+ a.genes[4]=.2;b.genes[4]=.8;B.ecology(w,.5,{evolution:true,hunting:false,farming:false});
+ assert.equal(w.births,1);assert.equal(w.competition,1);const child=w.agents[3];assert.deepEqual(child.parents,[a.id,b.id]);assert.equal(child.generation,1);
+ assert.ok(child.genes.every((x,i)=>x>=0&&x<=1&&Math.min(Math.abs(x-a.genes[i]),Math.abs(x-b.genes[i]))<=.081));assert.ok(a.cooldown>0&&b.cooldown>0&&a.needs[1]<.95);
+});
+test("small coordinated hunters defeat larger prey and return finite local energy",()=>{
+ const w=B.create(3),[a,b,c]=w.agents;for(const p of w.agents){p.p=Array(7).fill(.1);p.needs=Array(5).fill(.8);p.genes=Array(7).fill(.5)}
+ a.genes[0]=b.genes[0]=.05;a.genes[3]=b.genes[3]=.95;c.genes[0]=1;c.genes[2]=1;c.health=.30;
+ const hunt={type:"hunt",kind:1,peer:c.id,site:null};a.goal=hunt;b.goal=null;const o={evolution:true,breeding:false,farming:false};
+ B.ecology(w,.5,o);assert.ok(c.health>0);b.goal=hunt;for(let i=0;i<8&&w.agents.includes(c);i++)B.ecology(w,.5,o);
+ assert.equal(w.hunts,1);assert.equal(w.deaths,1);assert.equal(w.agents.length,2);const remains=w.resources.find(s=>s.source==="corpse");assert.ok(remains&&remains.stock>2);assert.deepEqual(remains.p,c.p);
+ const old=remains.stock;B.advance(w,.1,{...signal,energy:0,bands:Array(7).fill(0)},{...opts,evolution:false});assert.ok(remains.stock<old);
+});
+test("cultivation invests water and energy to grow a harvestable garden",()=>{
+ const w=B.create(1),p=w.agents[0];p.needs=Array(5).fill(.95);p.genes[4]=.9;p.goal={type:"plant",kind:1,site:null,peer:null};p.cooldown=0;
+ B.ecology(w,.5,{evolution:true,breeding:false,hunting:false});const garden=w.resources.find(s=>s.source==="farm");assert.ok(garden);assert.equal(w.farms,1);assert.ok(p.needs[0]<.95&&p.needs[1]<.95);
+ p.goal={type:"cultivate",kind:1,site:garden.id,peer:null};const stock=garden.stock;B.ecology(w,.5,{evolution:true,breeding:false,hunting:false});assert.ok(garden.stock>stock&&p.policy[1]>.5);
+});
+test("evolutionary run keeps population, genomes, needs and stocks bounded",()=>{
+ const w=B.create(24,323);for(let i=0;i<3600;i++)B.advance(w,1/60,{...signal,phase:i*.12},{...opts,motivation:true,evolution:true,cruise:.55,explore:1});
+ assert.ok(w.agents.length<=72&&w.resources.length<=64);assert.equal(w.agents.length,24+w.births-w.deaths);
+ assert.ok(w.agents.every(p=>p.genes.every(x=>x>=0&&x<=1)&&p.needs.every(x=>x>=0&&x<=1)&&p.p.every(Number.isFinite)));assert.ok(w.resources.every(s=>s.stock>=0&&s.stock<=s.capacity));assert.ok(w.births>0&&w.farms>0);
+});
