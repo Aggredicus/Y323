@@ -15,6 +15,10 @@ FanoPet's browser edition (v1.4) is an independently engineered experimental lea
 
 The ballet now uses modeled self-propulsion, personal-space separation, local heading alignment, soft boundaries and individual seven-dimensional exploration. Sustained motion is an explicitly modeled behavior; musical waves remain an additional force. Cruise speed and exploration are adjustable, and displayed spread is the RMS distance from the seven-dimensional population centroid. One finger orbits the scene; two fingers simultaneously translate, twist and pinch around their midpoint. Shift-drag pans on desktop. Reset camera restores the initial view. Regression tests include three 60-second silent runs and touch gesture geometry.
 
+## 7D Flocking — resource ecology
+
+The new public entry point is `FanoPet/flocking.html`; the old URL redirects. Five satisfaction variables compete through need deficit, resource availability and full seven-dimensional distance. Twenty renewable stations occupy hidden layers, including pairs with identical D1–D3 coordinates. Social satisfaction requires nearby inhabitants, not merely arriving at a station. Navigation plans waypoints around a soft central avoidance zone using seven-dimensional segment clearance; candidate detours can use D4–D7. The hidden-passage demo illustrates this rule. These are modeled resources and steering laws in the experimental flocking overlay, not changes to the original Python EigenWorld engine. Neither resource needs nor routes persist in the original checkpoint format. Individual inspection exposes current needs and all seven coordinates. Music, local flocking and multitouch camera controls remain available.
+
 ## Original author's introduction
 
 The following text is preserved from Dragonfly323's original README. Its theoretical claims are the author's research hypotheses, not independently established results.
