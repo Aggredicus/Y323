@@ -34,7 +34,9 @@ def pack(z):
 
 def unpack(v, shape, limit=1.001):
     a=finite_array(v,shape+(2,),limit)
-    return (a[...,0]+1j*a[...,1]).astype(np.complex64)
+    z=np.empty(shape,dtype=np.complex64)
+    z.real=a[...,0];z.imag=a[...,1]
+    return z
 
 
 class Habitat:
