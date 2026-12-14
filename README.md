@@ -7,11 +7,11 @@ I'm curious to see what kinds of emergent behavior we can discover by giving art
 Building on Dragonfly323's Y323 research, this project brings FanoPet and EigenWorld together in an interactive mathematical playground.
 
 - Teach your FanoPet new associations and watch its memory develop.
-- Explore a living world with organisms that forage, learn, reproduce and share information.
+- Explore a living world with organisms that forage, learn, choose mates, hunt together, cultivate gardens and recycle energy.
 - Explore 7D Flocking through 3D cross-sections, Hopf-inspired geometry and hidden-dimensional routes to resources.
 - Play music from ten genres, or introduce your own sounds, and explore how rhythmic waves influence collective movement.
 
-I'd love to see whether beautiful, coordinated behavior can emerge from simple mathematical rules as organisms seek water, energy, air, shelter and social connection in their environment.
+I'd love to see whether beautiful, coordinated behavior can emerge from simple mathematical rules as organisms seek water, energy, air, shelter and social connection, with survival and mate choice shaping inherited traits across generations.
 
 This is an ongoing experiment, and I'd love to hear what other people discover and build with it.
 
