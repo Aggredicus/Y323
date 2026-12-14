@@ -173,3 +173,44 @@ test("cuboidal warp grid spans three visible and four hidden axes with straight 
  }
  assert.ok(displacement>.25);assert.ok(bending>.1);
 });
+
+test("flat seven-torus wraps each coordinate, routes and proximity use shortest images",()=>{
+ const a=[0,0,0,1.3,0,0,0],b=[0,0,0,-1.3,0,0,0];
+ assert.ok(Math.abs(B.distance(a,b,"torus")-.1)<1e-12);
+ assert.ok(Math.abs(B.planRoute(a,b,"torus").length-.1)<1e-12);
+ assert.ok(Math.abs(B.imageNear(b,a,"torus")[3]-1.4)<1e-12);
+ for(let k=0;k<7;k++){const p=Array(7).fill(0),q=p.slice();q[k]=B.PERIOD;assert.ok(B.distance(p,q,"torus")<1e-12)}
+ const w=B.create(2),[x,y]=w.agents;x.p=a;y.p=b;x.needs=y.needs=[.95,.95,.95,.95,.05];B.setTopology(w,"torus");
+ B.advance(w,1/60,{...signal,energy:0,bands:Array(7).fill(0)},{...opts,motivation:true});
+ assert.ok(w.agents.every(p=>p.served[4]>0));
+ B.setTopology(w,"bounded");assert.ok(w.agents.every(p=>p.route.length===0&&p.trail.length===0));
+});
+test("modular seeds and Fourier fields are deterministic, smooth and independently periodic",()=>{
+ const c=B.modularConfig({modulus:9,operation:"multiply",step:2,winding:4,fieldStrength:.5});
+ assert.deepEqual(c.sequence,[1,2,4,8,7,5,1]);assert.equal(B.modularCell(2,3,c),5);
+ assert.notDeepEqual(c.modes,B.modularConfig({modulus:9,operation:"add",step:1,winding:4,fieldStrength:.5}).modes);
+ const p=[.2,-.5,.8,.3,-.7,.4,.6],m=B.modularField(p,c);
+ for(let k=0;k<7;k++){const q=p.slice();q[k]+=B.PERIOD;const n=B.modularField(q,c);assert.ok(Math.abs(n.value-m.value)<1e-10);assert.ok(B.dist(n.gradient,m.gradient)<1e-10);assert.ok(B.dist(B.field(p,signal,"torus").flow,B.field(q,signal,"torus").flow)<1e-10)}
+});
+test("motivational cost gradient matches central differences in bounded and toroidal worlds",()=>{
+ const p=[.2,-.5,.8,.3,-.7,.4,.6],q=[-.8,.2,.1,-1.05,.4,.3,-.4],cfg=B.modularConfig({fieldStrength:.4,winding:6});
+ for(const topology of ["bounded","torus"]){const ctx={topology,waypoint:q,sources:[{p:q,weight:-.22},{p:Array(7).fill(0),weight:.65}],config:cfg},m=B.potential(p,ctx);
+  for(let k=0;k<7;k++){const a=p.slice(),b=p.slice();a[k]+=1e-5;b[k]-=1e-5;assert.ok(Math.abs((B.potential(a,ctx).value-B.potential(b,ctx).value)/2e-5-m.gradient[k])<1e-7)}
+  const next=p.map((x,k)=>x-.001*m.gradient[k]);assert.ok(B.potential(next,ctx).value<m.value)
+  if(topology==="torus"){const s=p.slice();s[3]+=B.PERIOD;assert.ok(Math.abs(B.potential(s,ctx).value-m.value)<1e-10);assert.ok(B.dist(B.potential(s,ctx).gradient,m.gradient)<1e-10)}
+ }
+});
+test("integrated gradient torus crosses a seam, harvests, learns and retains bounded state",()=>{
+ const w=B.create(1,323);B.setTopology(w,"torus");const p=w.agents[0];p.p=[0,0,0,1.28,0,0,0];p.v=[0,0,0,.55,0,0,0];p.needs=[.05,.95,.95,.95,.95];w.resources[0].p=[0,0,0,-1,0,0,0];p.goal={kind:0,site:0,peer:null,score:1};p.route=B.planRoute(p.p,w.resources[0].p,w.topology).waypoints;p.goalUntil=10;p.planAt=10;
+ const silent={...signal,bands:Array(7).fill(0),energy:0,regularity:0};
+ for(let i=0;i<180;i++)B.advance(w,1/60,silent,{...opts,gradient:true,gradientStrength:.45,fieldStrength:.05,motivation:true,cruise:.55,explore:.5});
+ const a=w.agents[0];assert.ok(a.windings[3]>=1);assert.ok(a.served[0]>.1);assert.ok(a.p.every(x=>x>=-1.35&&x<1.35));assert.ok(a.gradient.every(Number.isFinite));assert.ok(a.navLearn>=0&&a.navLearn<=1&&Math.abs(a.navLearn-.5)>1e-6);assert.ok(Number.isFinite(a.navCost));
+ const traits=B.navigationTraits(a),child={genes:a.genes.slice()};assert.deepEqual(B.navigationTraits(child),traits);
+});
+test("toroidal breeding uses seam-aware proximity and newborn midpoint",()=>{
+ const w=B.create(2);B.setTopology(w,"torus");const [a,b]=w.agents;
+ for(const p of [a,b]){p.needs=Array(5).fill(.95);p.age=30;p.cooldown=0;p.health=1;p.genes=Array(7).fill(.5);p.p=Array(7).fill(0)}
+ a.p[3]=1.3;b.p[3]=-1.3;a.goal={type:"court",kind:4,peer:b.id,site:null};b.goal={type:"court",kind:4,peer:a.id,site:null};
+ B.ecology(w,.5,{evolution:true,hunting:false,farming:false});assert.equal(w.births,1);const child=w.agents[2];assert.ok(Math.abs(child.p[3])>1.25);
+ assert.ok(child.genes.every((x,i)=>Math.min(Math.abs(x-a.genes[i]),Math.abs(x-b.genes[i]))<=.081));assert.ok(child.navLearn===.5);
+});
