@@ -10,7 +10,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,ms=12000){const deadline=Date.now()+ms;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v}catch(e){last=e}await sleep(100)}throw Error("Timeout: "+label+(last?" ("+last.message+")":""))}
 let server,proc,socket;
 (async()=>{
- server=http.createServer((req,res)=>{if(req.url==="/"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html)}else{res.writeHead(404);res.end()}});await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const root=path.resolve(__dirname,"../.."), allowed=new Set(["/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
+ server=http.createServer((req,res)=>{let p;try{p=decodeURIComponent(new URL(req.url,"http://localhost").pathname)}catch{res.writeHead(400);res.end();return}if(p==="/"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html)}else if(allowed.has(p)){res.writeHead(200,{"Content-Type":p.endsWith(".js")?"text/javascript":p.endsWith(".html")?"text/html; charset=utf-8":"text/plain; charset=utf-8","Cache-Control":"no-store"});res.end(fs.readFileSync(path.join(root,p.slice(1))))}else{res.writeHead(404);res.end()}});await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const url="http://127.0.0.1:"+server.address().port+"/";
  proc=spawn(chrome,["--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--remote-debugging-port=0","--user-data-dir="+temp,"about:blank"],{stdio:"ignore"});
  const devtools=await until(()=>{const file=path.join(temp,"DevToolsActivePort");return fs.existsSync(file)&&fs.readFileSync(file,"utf8").split("\n")[0]},"Chrome startup");
@@ -62,5 +63,15 @@ let server,proc,socket;
  const oversized=path.join(temp,"oversized.json");fs.writeFileSync(oversized," ".repeat(1000001));await importFile(oversized);await until(async()=>/File exceeds 1 MB/.test(await text("status")),"oversized file rejection");check("oversized file rejected",/File exceeds 1 MB/.test(await text("status")));
  await js("localStorage.setItem('y323-fanopet-v1','other-tab-save')");await set("cue","moon");await set("association","night");await click("teach");check("write conflict does not overwrite another save",await js("storageBlocked && localStorage.getItem('y323-fanopet-v1')==='other-tab-save'"));
  await click("clear");check("clear memory deletes save",await js("localStorage.getItem('y323-fanopet-v1')===null"));
- check("no uncaught browser exceptions",errors.length===0);console.log("Browser smoke test complete.");
+ check("no uncaught browser exceptions",errors.length===0);
+ await cdp("Page.navigate",{url:url+"FanoPet/world.html"});await until(()=>js("document.readyState==='complete' && !!document.getElementById('world')"),"habitat viewer");
+ check("habitat starts without loading third-party runtime",await js("worker===null && frame===null"));
+ await click("start");await until(async()=>{const s=await text("status");if(s.startsWith("Engine error:")||s.startsWith("Worker error:"))throw Error(s);return await js("frame!==null")},"actual Pyodide EigenWorld initialization",165000);
+ check("actual original EigenWorld has environmental cells and inhabitants",await js("frame.cells.length>0 && frame.pets.length===8 && frame.cells.every(c=>c.state.length===7 && c.imag.length===7 && c.pos.length===3)"));
+ await click("step");await until(()=>js("frame.tick>=1"),"original engine step",30000);
+ check("real browser calls original engine and ages inhabitants",await js("frame.tick===1 && frame.pets.every(p=>p.age>=1)"));
+ await set("view","state");await js("document.getElementById('view').dispatchEvent(new Event('change'))");check("habitat mobile layout has no horizontal overflow",await js("document.documentElement.scrollWidth<=window.innerWidth+1"));
+ await click("stop");check("unload terminates habitat worker",await js("worker===null && frame===null"));
+ check("no uncaught habitat exceptions",errors.length===0);console.log("Browser smoke test complete.");
+
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(socket)socket.close();if(proc){proc.kill();await sleep(300)}if(server)server.close();try{fs.rmSync(temp,{recursive:true,force:true})}catch{}});
