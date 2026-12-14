@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: Fetch exact commit
         env:
@@ -29,5 +29,10 @@ jobs:
           google-chrome --version
       - name: Core and static regression tests
         run: node --test FanoPet/tests/core.test.cjs
+      - name: Native EigenWorld adapter regression tests
+        run: |
+          python3 -m venv /tmp/fanopet-venv
+          /tmp/fanopet-venv/bin/pip install numpy==2.2.6
+          /tmp/fanopet-venv/bin/python FanoPet/tests/test_eigenworld.py
       - name: Browser smoke test
         run: node FanoPet/tests/browser.cjs
