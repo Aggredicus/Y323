@@ -28,7 +28,7 @@ jobs:
           node -e 'if (+process.versions.node.split(".")[0] < 22) process.exit(1)'
           google-chrome --version
       - name: Core and static regression tests
-        run: node --test FanoPet/tests/core.test.cjs
+        run: node --test FanoPet/tests/core.test.cjs FanoPet/tests/ballet.test.cjs
       - name: Native EigenWorld adapter regression tests
         run: |
           python3 -m venv /tmp/fanopet-venv
