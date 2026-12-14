@@ -1,3 +1,12 @@
+## Interactive demos
+
+- **[Launch FanoPet — Living Geometry](https://aggredicus.github.io/Y323/FanoPet/)** — browser-based experimental artificial life, native word association, geometric dynamics, optional sound and portable identity. No external model or network services required. [Source](FanoPet/index.html).
+- [Original Recognition Engine](https://aggredicus.github.io/Y323/RecognitionEngine_v1.0.0.html) — existing audiovisual demonstration (flashing-light warning).
+
+FanoPet's new browser edition is an independently engineered prototype inspired by the original roadmap, not a verified consciousness model or a faithful port of every Rust feature. It includes a corrected discrete Y323 reference operator and a separate bounded Fano-inspired experimental model. The built-in checks can be run from its Research laboratory.
+
+---
+
 RecognitionEngine_v1.0.0.html code demonstrates one way to use Y323. Move your cursor to feed the system and see what different patterns emerge depending on how you interact with it.
 
 Part mathematical research lab, musical/visual studio, and virtual pet.
