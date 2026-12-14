@@ -11,6 +11,10 @@ FanoPet's browser edition (v1.4) is an independently engineered experimental lea
 **Ballet research boundary:** the seven-dimensional flock is an experimental real-coordinate overlay initialized from the real part of EigenWorld complex states, or from a seeded synthetic world. It is not a faithful extension of the original Python dynamics into seven physical spatial dimensions. Sound produces traveling plane waves that move the overlay’s environmental anchors and accelerate all seven coordinates of the inhabitants. The steering policy adapts band-specific response strength from a displacement/steering-effort proxy and wave assistance; the comparison button evaluates wave-on versus wave-off on a fixed synthetic input. No claim of biological or aerodynamic efficiency is made. Hopf ribbons are circles sampled from quaternionic S³ fibers of a normalized S⁷ lift; the Hopf base lens is a 3D projection of S⁴, not a literal 3D cross-section. The separate R⁷ slice view is a finite-thickness cross-section. Music consists of original procedural arrangements, not recordings; microphone and local audio stay on-device. Ballet learning is session-local; original world saves are unchanged.
 
 
+## Active flock and camera controls
+
+The ballet now uses modeled self-propulsion, personal-space separation, local heading alignment, soft boundaries and individual seven-dimensional exploration. Sustained motion is an explicitly modeled behavior; musical waves remain an additional force. Cruise speed and exploration are adjustable, and displayed spread is the RMS distance from the seven-dimensional population centroid. One finger orbits the scene; two fingers simultaneously translate, twist and pinch around their midpoint. Shift-drag pans on desktop. Reset camera restores the initial view. Regression tests include three 60-second silent runs and touch gesture geometry.
+
 ## Original author's introduction
 
 The following text is preserved from Dragonfly323's original README. Its theoretical claims are the author's research hypotheses, not independently established results.
