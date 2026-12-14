@@ -20,10 +20,28 @@ const FlockFollow=(()=>{
  return b;
  }
  function coordinates(p,center,basis){const delta=sub(p,center);return basis.map(row=>dot(row,delta))}
- function project(p,center,basis,thickness){const q=coordinates(p,center,basis),distance=Math.hypot(...q.slice(3));return {xyz:q.slice(0,3),distance,inside:distance<=thickness}}
+ // Special conformal map I(I(x)+b), a higher-dimensional Möbius map.
+ // The observer limits |b| to .1, so its pole lies outside the bounded scene.
+ function conformal(q,b){
+  const r2=dot(q,q),den=1+2*dot(b,q)+dot(b,b)*r2;
+  if(!Number.isFinite(den)||den<1e-8)return null;
+  return {point:q.map((v,i)=>(v+b[i]*r2)/den),scale:1/den};
+ }
+ // Use original hidden-axis velocity: the adaptive frame rotates it into view.
+ function warpVector(previous,velocity,axes,dt,strength=1){
+  const hidden=velocity.map((v,i)=>axes.includes(i)?0:v),speed=norm(hidden);
+  const gain=.1*clamp(strength,0,1)/(speed+.25);
+  const blend=-Math.expm1(-4*Math.max(0,Math.min(dt,.15)));
+  return previous.map((v,i)=>v+(hidden[i]*gain-v)*blend);
+ }
+ function project(p,center,basis,thickness,lens=null){
+  const q=coordinates(p,center,basis),distance=Math.hypot(...q.slice(3));
+  const mapped=lens?conformal(q,lens):{point:q,scale:1};
+  return {xyz:mapped?mapped.point.slice(0,3):[NaN,NaN,NaN],distance,inside:!!mapped&&distance<=thickness,valid:!!mapped,stretch:mapped?.scale??0};
+ }
  function unproject(q,center,basis){return center.map((x,k)=>x+basis.reduce((sum,row,i)=>sum+row[k]*q[i],0))}
  function coverage(vector,basis){const n=norm(vector);return n<1e-10?0:clamp(norm(basis.slice(0,3).map(row=>dot(row,vector)))/n,0,1)}
  function pick(hits,x,y){let best=null,score=Infinity;for(const h of hits){const d=Math.hypot(x-h.x,y-h.y);if(d>h.radius)continue;const q=d/h.radius;if(q<score-1e-8||(Math.abs(q-score)<1e-8&&h.depth>(best?.depth??-Infinity))){best=h;score=q}}return best?.id??null}
- return {initial,advance,coordinates,project,unproject,coverage,pick};
+ return {initial,advance,coordinates,project,unproject,coverage,pick,conformal,warpVector};
 })();
 if(typeof module!=="undefined")module.exports=FlockFollow;

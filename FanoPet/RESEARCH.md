@@ -63,3 +63,7 @@ These mathematics represent a substantial and profound leap beyond Quaternions a
 Time will tell what new games we play.
 
 Let us explore the boundless limits of math and technology together.
+
+### Dimensional motion lens (7D flocking observer)
+
+In Follow Individual mode, hidden-axis velocity drives a bounded, exponentially smoothed parameter b in the special conformal transformation T_b(x) = (x + b |x|²)/(1 + 2 b·x + |b|² |x|²). This is the composition inversion–translation–inversion on compactified R⁷. Its inverse is T_-b; its local length scale is the reciprocal denominator. The camera applies the mapping after its orthonormal moving frame, before selecting the three visible coordinates. The followed organism remains at the origin. World-anchored Hopf fibers, agents, resource positions and projected trails use the same lens; stroke weight reflects local conformal magnification. The original slice test, movement, ecology, resource distances and saved state are unchanged. Straight route/neighbor connectors remain screen-space chords between mapped endpoints. This is apparent projective deformation, not a solution of Einstein's field equations or a change to the intrinsic spacetime metric. Disable the lens or set strength to zero to compare the original view; reduced-motion preference defaults it off.
