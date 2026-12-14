@@ -91,3 +91,27 @@ test("evolutionary run keeps population, genomes, needs and stocks bounded",()=>
  assert.ok(w.agents.length<=72&&w.resources.length<=64);assert.equal(w.agents.length,24+w.births-w.deaths);
  assert.ok(w.agents.every(p=>p.genes.every(x=>x>=0&&x<=1)&&p.needs.every(x=>x>=0&&x<=1)&&p.p.every(Number.isFinite)));assert.ok(w.resources.every(s=>s.stock>=0&&s.stock<=s.capacity));assert.ok(w.births>0&&w.farms>0);
 });
+
+const Follow=require("../flock-follow.js");
+test("moving frame centers a pet in every dimension and round-trips arbitrary positions",()=>{
+ const center=[.2,-.4,.1,.8,-.9,.5,.3],p=[-.8,.7,.2,.3,.1,-.7,.2],b=Follow.initial([4,1,6],B.rotate,.7);
+ assert.deepEqual(Follow.project(center,center,b,.001).xyz,[0,0,0]);assert.equal(Follow.project(center,center,b,.001).inside,true);
+ const q=Follow.coordinates(p,center,b);assert.ok(Math.abs(B.norm(q)-B.dist(p,center))<1e-12);assert.ok(B.dist(Follow.unproject(q,center,b),p)<1e-12);
+});
+test("adaptive frame rotates hidden motion into view while retaining seven orthonormal axes",()=>{
+ let b=Follow.initial([0,1,2],B.rotate,0),v=[0,0,0,0,0,0,1],r=[0,0,0,0,1,0,0];assert.equal(Follow.coverage(v,b),0);
+ for(let i=0;i<150;i++)b=Follow.advance(b,v,r,1/60);
+ assert.ok(Follow.coverage(v,b)>.99&&Follow.coverage(r,b)>.95);
+ for(let i=0;i<7;i++)for(let j=0;j<7;j++)assert.ok(Math.abs(B.dot(b[i],b[j])-(i===j?1:0))<1e-10);
+ const frozen=Follow.advance(b,[1,0,0,0,0,0,0],r,1,false);assert.deepEqual(frozen,b);
+ const antiparallel=b[0].map(x=>-x);for(let i=0;i<180;i++)b=Follow.advance(b,antiparallel,Array(7).fill(0),1/60);assert.ok(B.dot(b[0],antiparallel)>.99);
+});
+test("moving slice keeps a traveling pet visible and reports genuine hidden offsets",()=>{
+ const w=B.create(1),p=w.agents[0],b=Follow.initial([0,1,2],B.rotate,0);p.p=[0,0,0,0,0,0,0];const path=[[0,0,0,0,0,0,0],[0,0,0,.5,0,0,0],[0,0,0,.9,1.2,0,0]];
+ for(const center of path){assert.equal(Follow.project(center,center,b,.01).inside,true);assert.deepEqual(Follow.project(center,center,b,.01).xyz,[0,0,0])}
+ const v=Follow.project(path[2],path[0],b,.1);assert.equal(v.inside,false);assert.ok(Math.abs(v.distance-1.5)<1e-12);
+});
+test("screen-space picking selects visible pet cores and resolves equal overlap by depth",()=>{
+ const hits=[{id:1,x:20,y:20,radius:15,depth:0},{id:2,x:20,y:20,radius:15,depth:1},{id:3,x:55,y:20,radius:15,depth:0}];
+ assert.equal(Follow.pick(hits,20,20),2);assert.equal(Follow.pick(hits,55,20),3);assert.equal(Follow.pick(hits,100,100),null);
+});
