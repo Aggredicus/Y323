@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,ms=12000){const deadline=Date.now()+ms;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v}catch(e){last=e}await sleep(100)}throw Error("Timeout: "+label+(last?" ("+last.message+")":""))}
 let server,proc,socket;
 (async()=>{
- const root=path.resolve(__dirname,"../.."), allowed=new Set(["/FanoPet/ballet.html","/FanoPet/flocking.html","/FanoPet/ballet-core.js","/FanoPet/ballet-gestures.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
+ const root=path.resolve(__dirname,"../.."), allowed=new Set(["/index.html","/FanoPet/ballet.html","/FanoPet/flocking.html","/FanoPet/ballet-core.js","/FanoPet/ballet-gestures.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
  server=http.createServer((req,res)=>{let p;try{p=decodeURIComponent(new URL(req.url,"http://localhost").pathname)}catch{res.writeHead(400);res.end();return}if(p==="/"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html)}else if(allowed.has(p)){res.writeHead(200,{"Content-Type":p.endsWith(".js")?"text/javascript":p.endsWith(".html")?"text/html; charset=utf-8":"text/plain; charset=utf-8","Cache-Control":"no-store"});res.end(fs.readFileSync(path.join(root,p.slice(1))))}else{res.writeHead(404);res.end()}});await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const url="http://127.0.0.1:"+server.address().port+"/";
  proc=spawn(chrome,["--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--remote-debugging-port=0","--user-data-dir="+temp,"about:blank"],{stdio:"ignore"});
@@ -86,7 +86,7 @@ let server,proc,socket;
  await click("camera");check("reset restores all camera axes",await js("cam.zoom===1&&cam.roll===0&&cam.panX===0&&cam.panY===0"));
  await cdp("Emulation.setTouchEmulationEnabled",{enabled:false});
  check("active movement in silence",await js("Ballet.metrics(w).speed>.2&&Ballet.metrics(w).spread>.5"));
- check("7D Flocking title and five living needs",await js("document.title.includes('7D Flocking')&&document.getElementById('needMetrics').children.length===5&&w.resources.length===20"));
+ check("7D Flocking title, five needs and seven genetic traits",await js("document.title.includes('7D Flocking')&&document.getElementById('needMetrics').children.length===5&&document.getElementById('genomeMetrics').children.length===7&&w.resources.length>=20&&w.agents.every(p=>p.genes.length===7)"));
  await until(()=>js("w.agents.some(p=>p.goal!==null)"),"resource-seeking goals");
  check("motivation selects a full seven-coordinate route",await js("w.agents.some(p=>p.route.length&&p.route.every(q=>q.length===7))"));
  await click("passage");check("hidden passage demo plans a D4 route",await js("w.agents[0].goal.kind===0&&w.agents[0].detour&&w.agents[0].route[0][3]>.5&&document.getElementById('followPet').value==='1'"));
@@ -102,6 +102,9 @@ let server,proc,socket;
  await click("mic");await until(()=>js("player.source==='mic'&&player.energy>.01"),"microphone signal in ballet");check("microphone stays muted at output",await js("player.out.gain.value===0"));await click("mic");
  await click("experiment");check("same-seed wave comparison rendered",(await text("experimentResult")).includes("without"));
  check("mobile ballet has no horizontal overflow",await js("document.documentElement.scrollWidth<=window.innerWidth+1"));
- check("no uncaught ballet exceptions",errors.length===0);console.log("Browser smoke test complete.");
+ check("no uncaught flocking exceptions",errors.length===0);
+ await cdp("Page.navigate",{url:url+"index.html"});await until(()=>js("location.pathname.endsWith('/FanoPet/flocking.html') && document.readyState==='complete' && typeof Ballet!=='undefined'"),"root demo redirect");
+ check("root entry opens 7D Flocking",await js("document.title.includes('7D Flocking')"));
+ await cdp("Page.navigate",{url:url+"FanoPet/ballet.html"});await until(()=>js("location.pathname.endsWith('/FanoPet/flocking.html') && document.readyState==='complete'"),"legacy demo redirect");check("legacy entry stays compatible",await js("document.title.includes('7D Flocking')"));console.log("Browser smoke test complete.");
 
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(socket)socket.close();if(proc){proc.kill();await sleep(300)}if(server)server.close();try{fs.rmSync(temp,{recursive:true,force:true})}catch{}});
