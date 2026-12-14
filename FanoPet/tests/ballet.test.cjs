@@ -157,3 +157,19 @@ test("hidden velocity drives a bounded reversible observer lens without changing
  for(let i=0;i<240;i++)b=Follow.warpVector(b,z,axes,1/60);
  assert.ok(B.norm(b)<1e-7);
 });
+
+test("cuboidal warp grid spans three visible and four hidden axes with straight reference lines",()=>{
+ const curves=Follow.referenceGrid(),zero=Array(7).fill(0),b=[.07,0,0,.025,0,0,0];
+ assert.equal(curves.length,99);
+ assert.equal(curves.filter(c=>!c.hidden).length,75);
+ for(let k=0;k<7;k++)assert.ok(curves.some(c=>c.family===k));
+ let displacement=0,bending=0;
+ for(const c of curves){const p=c.points;assert.equal(p.length,25);
+  for(let i=1;i<p.length-1;i++)assert.ok(B.dist(p[i],p[i-1].map((x,k)=>(x+p[i+1][k])/2))<1e-12);
+  for(const x of p){assert.deepEqual(Follow.conformal(x,zero).point,x);const m=Follow.conformal(x,b);assert.ok(m&&m.point.every(Number.isFinite));displacement=Math.max(displacement,B.dist(m.point.slice(0,3),x.slice(0,3)))}
+  const a=Follow.conformal(p[0],b).point,z=Follow.conformal(p[24],b).point,m=Follow.conformal(p[12],b).point;
+  const d=z.map((x,k)=>x-a[k]),v=m.map((x,k)=>x-a[k]),t=B.dot(v,d)/B.dot(d,d);
+  bending=Math.max(bending,B.norm(v.map((x,k)=>x-t*d[k])));
+ }
+ assert.ok(displacement>.25);assert.ok(bending>.1);
+});
