@@ -131,3 +131,29 @@ test("fixed world lattice changes projection with moving frame without changing 
  assert.ok(Math.abs(B.dist(Follow.coordinates(p,center,rotated),Follow.coordinates(q,center,rotated))-B.dist(p,q))<1e-12);
  assert.deepEqual(lattice,Lattice.build(B,1));assert.ok(Lattice.build(B,2).length>lattice.length);
 });
+
+test("7D Möbius lens fixes the observer, has an inverse, and preserves local angles",()=>{
+ const b=[.035,-.02,.015,.01,0,.025,-.01],q=[.4,-.7,.2,.8,.1,-.4,.3],z=Array(7).fill(0);
+ assert.deepEqual(Follow.conformal(z,b).point,z);
+ assert.deepEqual(Follow.conformal(q,z).point,q);
+ const m=Follow.conformal(q,b),inverse=Follow.conformal(m.point,b.map(v=>-v));
+ assert.ok(B.dist(inverse.point,q)<1e-11);
+ const h=1e-5,cols=Array.from({length:7},(_,i)=>{
+  const a=q.map((v,j)=>v+(i===j?h:0)),c=q.map((v,j)=>v-(i===j?h:0));
+  return Follow.conformal(a,b).point.map((v,j)=>(v-Follow.conformal(c,b).point[j])/(2*h));
+ });
+ for(let i=0;i<7;i++)for(let j=0;j<7;j++)assert.ok(Math.abs(B.dot(cols[i],cols[j])-(i===j?m.scale*m.scale:0))<1e-8);
+ assert.equal(Follow.conformal([-10,0,0,0,0,0,0],[.1,0,0,0,0,0,0]),null);
+});
+test("hidden velocity drives a bounded reversible observer lens without changing real slice distance",()=>{
+ const z=Array(7).fill(0),axes=[0,1,2],hidden=[0,0,0,1,0,0,0];
+ assert.deepEqual(Follow.warpVector(z,[1,0,0,0,0,0,0],axes,.1),z);
+ let b=z;for(let i=0;i<120;i++)b=Follow.warpVector(b,hidden,axes,1/60);
+ assert.ok(B.norm(b)>.07&&B.norm(b)<.1);
+ const basis=Follow.initial(axes,B.rotate,0),p=[.8,.3,.1,.6,0,0,0],before=p.slice();
+ const plain=Follow.project(p,z,basis,.4),warped=Follow.project(p,z,basis,.4,b);
+ assert.equal(plain.inside,warped.inside);assert.equal(plain.distance,warped.distance);
+ assert.ok(B.dist(plain.xyz,warped.xyz)>.01);assert.deepEqual(p,before);
+ for(let i=0;i<240;i++)b=Follow.warpVector(b,z,axes,1/60);
+ assert.ok(B.norm(b)<1e-7);
+});
