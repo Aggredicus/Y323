@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,ms=12000){const deadline=Date.now()+ms;let last;while(Date.now()<deadline){try{const v=await fn();if(v)return v}catch(e){last=e}await sleep(100)}throw Error("Timeout: "+label+(last?" ("+last.message+")":""))}
 let server,proc,socket;
 (async()=>{
- const root=path.resolve(__dirname,"../.."), allowed=new Set(["/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
+ const root=path.resolve(__dirname,"../.."), allowed=new Set(["/FanoPet/ballet.html","/FanoPet/ballet-core.js","/FanoPet/ballet-music.js","/FanoPet/world.html","/FanoPet/eigenworld-worker.js","/FanoPet/eigenworld_bridge.py",...["geometry.py","atlas.py","binding.py","archetypes.py","y323operator.py","resonance.py","cell.py","octree.py","genesis.py","pure_world.py"].map(n=>"/EIGENWORLD/EigenWorld-PreInvestigationCode(Unstable)/"+n)]);
  server=http.createServer((req,res)=>{let p;try{p=decodeURIComponent(new URL(req.url,"http://localhost").pathname)}catch{res.writeHead(400);res.end();return}if(p==="/"){res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"});res.end(html)}else if(allowed.has(p)){res.writeHead(200,{"Content-Type":p.endsWith(".js")?"text/javascript":p.endsWith(".html")?"text/html; charset=utf-8":"text/plain; charset=utf-8","Cache-Control":"no-store"});res.end(fs.readFileSync(path.join(root,p.slice(1))))}else{res.writeHead(404);res.end()}});await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const url="http://127.0.0.1:"+server.address().port+"/";
  proc=spawn(chrome,["--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--remote-debugging-port=0","--user-data-dir="+temp,"about:blank"],{stdio:"ignore"});
@@ -72,6 +72,18 @@ let server,proc,socket;
  check("real browser calls original engine and ages inhabitants",await js("frame.tick===1 && frame.pets.every(p=>p.age>=1)"));
  await set("view","state");await js("document.getElementById('view').dispatchEvent(new Event('change'))");check("habitat mobile layout has no horizontal overflow",await js("document.documentElement.scrollWidth<=window.innerWidth+1"));
  await click("stop");check("unload terminates habitat worker",await js("worker===null && frame===null"));
- check("no uncaught habitat exceptions",errors.length===0);console.log("Browser smoke test complete.");
+ check("no uncaught habitat exceptions",errors.length===0);
+ await cdp("Page.navigate",{url:url+"FanoPet/ballet.html"});await until(()=>js("document.readyState==='complete' && typeof Ballet!=='undefined' && typeof w!=='undefined'"),"ballet initialization");
+ check("ten playable genres",await js("document.getElementById('genre').options.length===10"));
+ check("7D agents and animated canvas",await js("w.agents.length===42&&w.agents.every(p=>p.p.length===7)&&document.getElementById('scene').width>0"));
+ await set("view","slice");await set("thick",".02");await sleep(250);check("slice view filters hidden coordinates",await js("document.getElementById('viewLabel').textContent.includes('slice')"));
+ await set("view","hopf");await sleep(250);check("Hopf view available",await js("document.getElementById('viewLabel').textContent.includes('S⁷')"));
+ await set("genre","1");await click("play");await until(()=>js("player.source==='preset'&&player.energy>.015"),"procedural music signal");
+ check("music drives spectrum and learned response",await js("player.tempo===122&&document.getElementById('spectrum').children.length===7"));
+ await click("stop");check("stop cancels synthesized audio",await js("player.source==='silent'&&player.nodes.size===0"));
+ await click("mic");await until(()=>js("player.source==='mic'&&player.energy>.01"),"microphone signal in ballet");check("microphone stays muted at output",await js("player.out.gain.value===0"));await click("mic");
+ await click("experiment");check("same-seed wave comparison rendered",(await text("experimentResult")).includes("without"));
+ check("mobile ballet has no horizontal overflow",await js("document.documentElement.scrollWidth<=window.innerWidth+1"));
+ check("no uncaught ballet exceptions",errors.length===0);console.log("Browser smoke test complete.");
 
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(socket)socket.close();if(proc){proc.kill();await sleep(300)}if(server)server.close();try{fs.rmSync(temp,{recursive:true,force:true})}catch{}});
